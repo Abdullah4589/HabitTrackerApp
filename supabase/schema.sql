@@ -69,7 +69,14 @@ create table if not exists public.ai_insights (
 );
 
 alter table public.ai_insights enable row level security;
-create policy "own insights" on public.ai_insights for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- SELECT only, deliberately. This table doubles as the rate-limit ledger for the
+-- ai-insights Edge Function: the hourly quota is the number of rows here in the
+-- last hour. A `for all` policy let a user DELETE their own rows and reset the
+-- counter to zero from the client with nothing but the public anon key, which
+-- made the limit decorative. Rows are written by the Edge Function using the
+-- service-role key, which bypasses RLS, so nothing legitimate needs write access.
+create policy "own insights" on public.ai_insights for select using (auth.uid() = user_id);
 
 -- ── Auto-create profile on sign-up ───────────────────────────
 create or replace function public.handle_new_user()

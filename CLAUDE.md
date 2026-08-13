@@ -51,7 +51,7 @@ same thing: written rules describe intent, enforced rules survive a bad day.
 ### Git and GitHub workflow
 
 - **`main` is only ever updated by merging a pull request whose CI passed.**
-  *(Enforced: `.claude/hooks/block-risky-git.mjs` refuses any push targeting `main`.)*
+  *(Enforced: `.claude/hooks/block-risky-git.mjs` refuses pushes that name `main`, and a bare `git push` while `main` is checked out. Branch protection on GitHub is the durable version — the hook only guards this working copy.)*
 - Work happens on a branch named `type/short-description` (`fix/`, `feat/`, `test/`,
   `docs/`, `chore/`).
 - **Never force-push, never `--no-verify`, never `git reset --hard` on someone's
@@ -139,7 +139,7 @@ npm run test:e2e           # Playwright against the Expo web build
 
 Playwright boots the web server itself (see `webServer` in `playwright.config.ts`)
 and uses placeholder Supabase credentials — tests must never require real secrets.
-CI runs all of the above on every push and PR (`.github/workflows/ci.yml`).
+CI runs all of the above on every pull request, and on pushes to `main` (`.github/workflows/ci.yml`). A push to a feature branch with no PR open runs nothing — open the PR to get a verdict.
 
 **`test:unit:tz` is a no-op on Windows.** Node there does not pick up a `TZ` set by
 the shell (`process.env.TZ` is `undefined` and the offset never changes), so all four
@@ -165,7 +165,7 @@ The OpenRouter API key is **not** stored in `.env` — it lives in Supabase Edge
 Expo Router v3 (file-based). Auth gates everything:
 
 - `app/index.tsx` — checks `isHydrating` (shows spinner), then `userId` (redirects to `/auth` if null), then `onboardingComplete` (redirects to `/onboarding` or `/(tabs)`)
-- `app/auth/` — sign-in (`index.tsx`) and sign-up (`sign-up.tsx`) screens; a Stack defined in `app/auth/_layout.tsx`. `forgot-password.tsx` and `reset-password.tsx` exist in this folder but are **not registered** in the layout and are effectively dead code.
+- `app/auth/` — sign-in (`index.tsx`) and sign-up (`sign-up.tsx`) screens; a Stack defined in `app/auth/_layout.tsx`. `forgot-password.tsx` and `reset-password.tsx` are registered in the same layout and reachable from the "Forgot password?" link on the sign-in screen.
 - `app/onboarding.tsx` — 5-step linear flow; calls `completeOnboarding()` then `router.replace('/(tabs)')`
 - `app/(tabs)/` — three tabs: Today (`index`), History, Challenges
 - `app/habit-modal.tsx` — add/edit habit as a bottom-sheet modal
@@ -234,6 +234,9 @@ Tables: `profiles`, `habits`, `habit_logs`, `challenges`, `ai_insights`. All hav
 
 ## Known issues / open bugs
 
+- **`.env.example` cannot exist yet** — `.gitignore` broadens `.env` to `.env*`, so the template the README tells a new contributor to copy is untracked and effectively forbidden. Three places assume it exists (this file, the README setup step, and the hook allowlist in `block-secret-writes.mjs`). Fix is one line: add `!.env.example` to `.gitignore` and commit the template.
+- **Two guardrail layers disagree about `.env.example`** — `block-secret-writes.mjs` allowlists the template, but the coarse `permissions.deny` entry in `.claude/settings.json` matches `.env.*` and blocks it. Permission rules have no negation, so the fix is to narrow the deny to `.env` alone and let the hook handle the variants.
+- **Rate limiting is not atomic** — the quota is counted before the OpenRouter call and the ledger row is written after, so N concurrent requests all observe the same count and all proceed. The per-hour ceiling therefore multiplies by the caller's concurrency. Closing it needs a `security definer` function that reserves a slot and returns nothing when the quota is spent.
 - **No retry on failed sync** — pushes are fire-and-forget (see the local-first pattern above). A push that fails while offline is lost, and the next `hydrateFromRemote` overwrites local state with remote, so the work disappears silently. Acceptable for single-device use; the fix is an outbox of pending mutations with retry and per-row last-write-wins timestamps.
 
 ## Recently fixed (keep the regression tests green)

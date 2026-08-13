@@ -147,10 +147,17 @@ Deno.serve(async (req) => {
       return json({ error: 'No habit data provided' }, 400);
     }
 
+    // The service-role client both counts the quota and writes the ledger row.
+    // Counting with the *user* client would tie the limit to a user-facing RLS
+    // policy: if that policy were ever narrowed, RLS would return zero rows with
+    // no error and the limit would silently fail open — indistinguishable from
+    // being under quota.
+    const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
     // Rate limit before spending anything. Every call past this point costs
     // money, so an authenticated user must not be able to loop on the button.
     const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const { count, error: countError } = await userClient
+    const { count, error: countError } = await admin
       .from('ai_insights')
       .select('id', { count: 'exact', head: true })
       .eq('user_id', user.id)
@@ -203,8 +210,11 @@ Deno.serve(async (req) => {
     const content: string = aiData.choices?.[0]?.message?.content ?? '';
     if (!content) return json({ error: 'Empty AI response' }, 502);
 
-    // Save using service role to bypass RLS
-    const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    // This row IS the rate-limit ledger, so the write is part of authorising the
+    // call, not bookkeeping after it. Logging the failure and returning the
+    // content anyway meant a user who broke their own inserts — deleting their
+    // profiles row breaks the FK — got uncapped paid completions forever, since
+    // the counter could never increase. Fail closed instead.
     const id = crypto.randomUUID();
     const generatedAt = new Date().toISOString();
 
@@ -215,7 +225,10 @@ Deno.serve(async (req) => {
       content,
       generated_at: generatedAt,
     });
-    if (insertError) console.error('[ai-insights] DB insert error:', insertError);
+    if (insertError) {
+      console.error('[ai-insights] DB insert error:', insertError);
+      return json({ error: 'Could not record insight. Please try again.' }, 503);
+    }
 
     return json({ id, type, content, generatedAt });
   } catch (err) {

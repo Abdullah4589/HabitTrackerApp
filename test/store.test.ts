@@ -563,6 +563,82 @@ describe('getLatestInsight', () => {
   });
 });
 
+// ── offline mutations survive the next hydration ─────────────────
+
+describe('offline mutations survive the next hydration', () => {
+  // What ships today: every mutation in src/store.ts is optimistic-then-
+  // fire-and-forget — `pushHabit(userId, habit).catch(console.error)`
+  // (store.ts:237) and `pushHabitLog(userId, log).catch(console.error)`
+  // (store.ts:313). A rejected push is swallowed into console.error with no
+  // queue and no retry, so the row never reaches Supabase. The next
+  // hydrateFromRemote then takes the `remote.profile` branch and calls
+  // `set({ habits: remote.habits, logs: remote.logs, ... })`
+  // (store.ts:145-154), overwriting the local cache wholesale with remote
+  // state that never received the mutation.
+  //
+  // Why it stays hidden: nothing throws, nothing renders an error, and the
+  // user sees their habit in the UI for the whole session. The work only
+  // vanishes on the next sign-in — far enough away that it reads as "the app
+  // forgot", not as a failed request.
+
+  async function hydrateWith(remote: {
+    habits?: any[];
+    logs?: any[];
+    challenges?: any[];
+    userName?: string;
+  }) {
+    mockedSync.pullAll.mockResolvedValueOnce({
+      habits: remote.habits ?? [],
+      logs: remote.logs ?? [],
+      challenges: remote.challenges ?? [],
+      profile: { userName: remote.userName ?? 'Alex', onboardingComplete: true },
+    } as any);
+    mockedSync.pullAIInsights.mockResolvedValueOnce([]);
+    await useStore.getState().hydrateFromRemote('user-1');
+  }
+
+  // `test.failing` asserts these DO fail today. That keeps CI green while the
+  // bug is open, and — the point — turns red the moment someone implements the
+  // outbox, telling them to promote these to ordinary tests. A skipped test
+  // would rot silently; this one announces its own fix.
+  test.failing('a habit added while the push fails is still present after the next hydration', async () => {
+    const remoteHabit = { ...baseHabit, id: 'remote-h1', createdAt: today() };
+    await hydrateWith({ habits: [remoteHabit] });
+
+    // Offline: the background push rejects and is swallowed.
+    (mockedSync.pushHabit as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    useStore.getState().addHabit({ ...baseHabit, name: 'Meditate' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(useStore.getState().habits.map(h => h.name)).toContain('Meditate');
+
+    // Next sign-in: remote never received the habit, so it is not in the pull.
+    await hydrateWith({ habits: [remoteHabit] });
+
+    expect(useStore.getState().habits.map(h => h.name)).toContain('Meditate');
+  });
+
+  test.failing('a habit log recorded while the push fails is still present after the next hydration', async () => {
+    const remoteHabit = { ...baseHabit, id: 'remote-h1', createdAt: today() };
+    await hydrateWith({ habits: [remoteHabit] });
+
+    (mockedSync.pushHabitLog as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    expect(useStore.getState().logHabit('remote-h1')).toBe('completed');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(useStore.getState().logs).toHaveLength(1);
+
+    // Remote still has the habit but no log for today.
+    await hydrateWith({ habits: [remoteHabit], logs: [] });
+
+    expect(
+      useStore.getState().logs.filter(l => l.habitId === 'remote-h1' && l.date === today())
+    ).toHaveLength(1);
+  });
+});
+
 describe('passwordRecovery', () => {
   // Regression: reset-password.tsx called `setPasswordRecovery`, which did not
   // exist on the store. The selector resolved to undefined and invoking it threw

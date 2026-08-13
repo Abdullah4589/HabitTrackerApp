@@ -11,6 +11,8 @@
  * Exit 0 with no output = allowed.
  */
 
+import { execFileSync } from 'node:child_process';
+
 /**
  * Strip text that is *data*, not command. A commit message or a doc heredoc may
  * legitimately quote a dangerous command — refusing to let anyone write the
@@ -26,6 +28,35 @@ function stripLiterals(command) {
       // Message/file arguments: -m "..." / -m '...' / --message=...
       .replace(/(-m|--message)(\s+|=)(["'])(?:\\.|(?!\3)[\s\S])*\3/g, '$1 MSG')
   );
+}
+
+/**
+ * A bare `git push` on `main` never names the branch, so a text-only rule misses
+ * the most ordinary way to push to main by accident. Resolve the checked-out
+ * branch instead. HOOK_TEST_BRANCH lets the test suite drive this without
+ * checking branches out for real.
+ */
+function currentBranch() {
+  if (process.env.HOOK_TEST_BRANCH) return process.env.HOOK_TEST_BRANCH;
+  try {
+    return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return ''; // not a repo, or git unavailable — fall back to the text rules
+  }
+}
+
+/** True for a push with no refspec, e.g. `git push` or `git push --verbose`. */
+function isBarePush(command) {
+  const m = /\bgit\s+push\b([^\n;&|]*)/.exec(command);
+  if (!m) return false;
+  const args = m[1]
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter(a => !a.startsWith('-')); // drop flags; -u/--set-upstream take no value here
+  return args.length === 0;
 }
 
 const RULES = [
@@ -86,6 +117,17 @@ process.stdin.on('end', () => {
   }
 
   const executable = stripLiterals(command);
+
+  // Checked before the text rules: `git push` with no refspec pushes the current
+  // branch, which the pattern rules cannot see.
+  if (isBarePush(executable) && /^(main|master)$/.test(currentBranch())) {
+    deny(
+      'main is protected: it is only updated by merging a pull request whose CI passed. ' +
+        'You are on main, so a bare `git push` would push straight to it. Branch first.',
+    );
+    process.exit(0);
+  }
+
   const matched = RULES.find(rule => rule.test.test(executable));
   if (matched) deny(matched.reason);
   process.exit(0);

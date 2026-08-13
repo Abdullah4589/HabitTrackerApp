@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url';
 // Resolve relative to this file so the suite runs from any working directory.
 const HOOKS_DIR = dirname(fileURLToPath(import.meta.url));
 
-function run(script, payload) {
+function run(script, payload, env = {}) {
   const r = spawnSync('node', [join(HOOKS_DIR, script)], {
     input: JSON.stringify(payload),
     encoding: 'utf8',
     shell: false,
+    env: { ...process.env, ...env },
   });
   const out = (r.stdout || '').trim();
   let denied = false;
@@ -72,10 +73,30 @@ for (const [name, file_path, expectDeny] of secretCases) {
 
 console.log('--- block-risky-git.mjs ---');
 for (const [name, command, expectDeny] of gitCases) {
-  const { denied } = run('block-risky-git.mjs', { tool_input: { command } });
+  // Pin the branch so text-rule cases are not affected by the real checkout.
+  const { denied } = run('block-risky-git.mjs', { tool_input: { command } }, { HOOK_TEST_BRANCH: 'feature/x' });
   const ok = denied === expectDeny;
   if (!ok) failures++;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(20)} denied=${denied} expected=${expectDeny}`);
+}
+
+// A bare `git push` names no branch, so these depend on the checked-out branch.
+// HOOK_TEST_BRANCH drives that without checking anything out for real.
+const bareCases = [
+  ['bare push on main', 'git push', 'main', true],
+  ['bare push on master', 'git push', 'master', true],
+  ['bare push with flag on main', 'git push --verbose', 'main', true],
+  ['bare push on feature', 'git push', 'feature/x', false],
+  ['push -u feature branch', 'git push -u origin feature/x', 'feature/x', false],
+  ['explicit other branch on main', 'git push origin feature/x', 'main', false],
+];
+
+console.log('--- block-risky-git.mjs (branch-aware) ---');
+for (const [name, command, branch, expectDeny] of bareCases) {
+  const { denied } = run('block-risky-git.mjs', { tool_input: { command } }, { HOOK_TEST_BRANCH: branch });
+  const ok = denied === expectDeny;
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(30)} on=${branch.padEnd(10)} denied=${denied} expected=${expectDeny}`);
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

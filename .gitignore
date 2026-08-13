@@ -41,8 +41,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
-/CLAUDE.md
-/AGENTS.md
 
 .vercel
 .env*
+# test output
+test-results/
+playwright-report/
+test-report.html
+coverage/

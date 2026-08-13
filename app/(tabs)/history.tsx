@@ -17,6 +17,7 @@ import { useStore } from '../../src/store';
 import { supabase } from '../../src/supabase';
 import { Colors, Radii, Spacing } from '../../src/theme';
 import ConsistencyChart from '../../src/components/ConsistencyChart';
+import { dateKey } from '../../src/date';
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -121,7 +122,7 @@ export default function HistoryScreen() {
   const last7Days = Array.from({ length: 7 }).map((_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - i);
-    return d.toISOString().split('T')[0];
+    return dateKey(d);
   });
   let completedCount7d = 0;
   last7Days.forEach(dateStr => {

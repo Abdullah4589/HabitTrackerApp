@@ -15,6 +15,7 @@ import { Colors, Radii, Spacing } from '../../src/theme';
 import ProgressRing from '../../src/components/ProgressRing';
 import CelebrationOverlay from '../../src/components/CelebrationOverlay';
 import { playChallengeSound } from '../../src/sound';
+import { dateKey, parseDateKey } from '../../src/date';
 
 const DURATIONS = [3, 7, 14, 21, 30];
 
@@ -30,7 +31,7 @@ function formatStartDate(iso: string): string {
 function pastDate(daysAgo: number): string {
   const d = new Date();
   d.setDate(d.getDate() - daysAgo);
-  return d.toISOString().split('T')[0];
+  return dateKey(d);
 }
 
 export default function ChallengesScreen() {
@@ -195,9 +196,9 @@ export default function ChallengesScreen() {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayScroll}>
                 <View style={styles.dayRow}>
                   {Array.from({ length: challenge.durationDays }).map((_, i) => {
-                    const dayDate = new Date(challenge.startDate);
+                    const dayDate = parseDateKey(challenge.startDate);
                     dayDate.setDate(dayDate.getDate() + i);
-                    const dayKey = dayDate.toISOString().split('T')[0];
+                    const dayKey = dateKey(dayDate);
                     const done = challenge.completedDays.includes(dayKey);
                     return (
                       <View

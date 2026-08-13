@@ -25,7 +25,7 @@ export default function ForgotPassword() {
     setError('');
     const { error: err } = await supabase.auth.resetPasswordForEmail(
       email.trim().toLowerCase(),
-      { redirectTo: 'habittrackerapp://' }
+      { redirectTo: 'habittrackerapp://auth/reset-password' }
     );
     setLoading(false);
     if (err) {

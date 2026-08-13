@@ -14,9 +14,10 @@ import {
   pullAIInsights,
 } from './sync';
 import { fetchInsight } from './ai';
+import { dateKey, todayKey, parseDateKey } from './date';
 
 function today(): string {
-  return new Date().toISOString().split('T')[0];
+  return todayKey();
 }
 
 function uid(): string {
@@ -32,7 +33,7 @@ function getStreak(logs: HabitLog[], habitId: string): number {
   let streak = 0;
   const d = new Date();
   while (true) {
-    const key = d.toISOString().split('T')[0];
+    const key = dateKey(d);
     if (completedDates.has(key)) {
       streak++;
       d.setDate(d.getDate() - 1);
@@ -65,6 +66,9 @@ interface StoreState {
   // Auth (not persisted)
   userId: string | null;
   isHydrating: boolean;
+  /** True between a PASSWORD_RECOVERY auth event and the new password being set. */
+  passwordRecovery: boolean;
+  setPasswordRecovery: (value: boolean) => void;
 
   // User data (persisted as local cache)
   userName: string;
@@ -118,6 +122,7 @@ export const useStore = create<StoreState>()(
       // ── Initial state ───────────────────────────────────────
       userId: null,
       isHydrating: true,
+      passwordRecovery: false,
       userName: '',
       onboardingComplete: false,
       habits: [],
@@ -162,6 +167,10 @@ export const useStore = create<StoreState>()(
           // Offline or network error: keep using local cache
           set({ userId, isHydrating: false });
         }
+      },
+
+      setPasswordRecovery(value) {
+        set({ passwordRecovery: value });
       },
 
       clearUserData() {
@@ -395,7 +404,10 @@ export const useStore = create<StoreState>()(
         try {
           const insight = await fetchInsight(type, habits, logs, userName);
           set(s => ({
-            aiInsights: [insight, ...s.aiInsights.filter(i => i.type !== type || i.id !== insight.id)],
+            // Keep only the newest insight per type: drop every existing entry of
+            // this type before prepending. (The previous `||` kept stale entries
+            // whenever the id differed, so the list grew on every refetch.)
+            aiInsights: [insight, ...s.aiInsights.filter(i => i.type !== type)],
             aiLoading: false,
           }));
         } catch (e) {
@@ -436,9 +448,9 @@ export const useStore = create<StoreState>()(
 
         const dates: string[] = [];
         for (let i = 0; i < challenge.durationDays; i++) {
-          const d = new Date(challenge.startDate);
+          const d = parseDateKey(challenge.startDate);
           d.setDate(d.getDate() + i);
-          dates.push(d.toISOString().split('T')[0]);
+          dates.push(dateKey(d));
         }
 
         const newCompletedDays = [...new Set([...challenge.completedDays, ...dates])];
@@ -534,7 +546,7 @@ export const useStore = create<StoreState>()(
         for (let i = weeks * 7 - 1; i >= 0; i--) {
           const past = new Date(d);
           past.setDate(d.getDate() - i);
-          result.push(completedDates.has(past.toISOString().split('T')[0]));
+          result.push(completedDates.has(dateKey(past)));
         }
         return result;
       },

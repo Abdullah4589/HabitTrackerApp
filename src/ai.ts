@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { Habit, HabitLog, AIInsight } from './types';
+import { dateKey } from './date';
 
 export interface HabitStat {
   name: string;
@@ -15,10 +16,15 @@ export interface HabitStat {
 function countCompletedDays(logs: HabitLog[], habitId: string, days: number): number {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - days);
-  const cutoffStr = cutoff.toISOString().split('T')[0];
-  return logs.filter(
-    l => l.habitId === habitId && l.fullyCompletedAt && l.date >= cutoffStr,
-  ).length;
+  const cutoffStr = dateKey(cutoff);
+  // Count distinct dates, not rows: a habit can have more than one log row for
+  // the same calendar date, and a day completed twice is still one day. This
+  // matches how computeStreak below de-dupes, and keeps percentages <= 100%.
+  return new Set(
+    logs
+      .filter(l => l.habitId === habitId && l.fullyCompletedAt && l.date >= cutoffStr)
+      .map(l => l.date),
+  ).size;
 }
 
 function computeStreak(logs: HabitLog[], habitId: string): number {
@@ -28,7 +34,7 @@ function computeStreak(logs: HabitLog[], habitId: string): number {
   let streak = 0;
   const d = new Date();
   while (true) {
-    const key = d.toISOString().split('T')[0];
+    const key = dateKey(d);
     if (completedDates.has(key)) {
       streak++;
       d.setDate(d.getDate() - 1);
@@ -49,6 +55,9 @@ function computeBestStreak(logs: HabitLog[], habitId: string): number {
     if (i === 0) {
       current = 1;
     } else {
+      // Intentionally parsed as UTC midnight (not via parseDateKey): the gap
+      // between two consecutive local midnights is 23h or 25h across a DST
+      // change, which would make `diff === 1` fail. UTC days are always 24h.
       const diff =
         (new Date(dates[i]).getTime() - new Date(dates[i - 1]).getTime()) / 86400000;
       current = diff === 1 ? current + 1 : 1;

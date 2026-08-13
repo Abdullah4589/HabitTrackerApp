@@ -14,7 +14,17 @@ npm run web                # launch in browser
 npx expo start --clear     # start with Metro cache wiped (use when modules feel stale)
 ```
 
-There are no lint or test scripts configured.
+```bash
+npm test                   # typecheck + unit tests (the pre-commit gate)
+npm run typecheck          # tsc --noEmit
+npm run test:unit          # Jest (store, AI stats, date helpers)
+npm run test:unit:tz       # the unit suite under UTC, +5, -8 and +14
+npm run test:e2e           # Playwright against the Expo web build
+```
+
+Playwright boots the web server itself (see `webServer` in `playwright.config.ts`)
+and uses placeholder Supabase credentials — tests must never require real secrets.
+CI runs all of the above on every push and PR (`.github/workflows/ci.yml`).
 
 ## Environment
 
@@ -96,14 +106,21 @@ Tables: `profiles`, `habits`, `habit_logs`, `challenges`, `ai_insights`. All hav
 
 - Expo SDK 56 / React Native 0.85.3 / React 19. Check versioned docs before using any Expo API.
 - `expo-notifications` must stay behind the `isExpoGo` guard or it will crash in Expo Go.
-- Streak and consistency logic treats calendar dates as `YYYY-MM-DD` strings in local device time. All date math must follow the same convention.
+- Streak and consistency logic treats calendar dates as `YYYY-MM-DD` strings in **local device time**. Always derive them through `src/date.ts` (`todayKey`, `dateKey`, `parseDateKey`, `addDays`). Never use `toISOString().split('T')[0]` for a date key — it rolls the day over at UTC midnight. The one deliberate exception is the streak-gap arithmetic in `computeBestStreak`, which parses as UTC on purpose so DST transitions stay exactly 24h apart; it is commented as such.
 - Profile row must exist before inserting habits or challenges (FK constraint). Always chain: `pushProfile → then → pushHabit/pushChallenge`.
 - `isHydrating` starts `true` and is only set `false` inside `hydrateFromRemote` or `clearUserData`. Never set it elsewhere.
 - Debug actions (`debugMarkChallengeDay`, `debugFillChallenge`, `debugResetChallenge`, `debugAddHabitLog`) exist for manual testing; do not remove them.
 
 ## Known issues / open bugs
 
-- **Password reset flow is broken** — `app/auth/reset-password.tsx` is not registered in `app/auth/_layout.tsx`, so it is unreachable. `forgot-password.tsx` also uses `redirectTo: 'habittrackerapp://'` (the app root) instead of `'habittrackerapp://auth/reset-password'`. Additionally, `reset-password.tsx` calls `useStore(s => s.setPasswordRecovery)` which does not exist in the store. All three issues must be fixed together before password reset works.
+- **No retry on failed sync** — pushes are fire-and-forget (see the local-first pattern above). A push that fails while offline is lost, and the next `hydrateFromRemote` overwrites local state with remote, so the work disappears silently. Acceptable for single-device use; the fix is an outbox of pending mutations with retry and per-row last-write-wins timestamps.
+
+## Recently fixed (keep the regression tests green)
+
+- **Day boundaries were UTC, not local** — date keys came from `toISOString().split('T')[0]`, rolling the day at UTC midnight (5am for a user at UTC+5). Now centralised in `src/date.ts`; covered by `test/date.test.ts` and the CI timezone matrix.
+- **Password reset was unreachable** — `reset-password.tsx` and `forgot-password.tsx` were not registered in `app/auth/_layout.tsx`, `forgot-password` redirected to the app root instead of the reset screen, `setPasswordRecovery` did not exist on the store, and nothing linked to the flow from sign-in. All fixed together; covered by `e2e/password-reset.spec.ts` and the `passwordRecovery` store tests.
+- **Completion counted rows, not days** — `countCompletedDays` in `src/ai.ts` counted log rows, so two rows for the same date double-counted and completion could exceed 100%. Now de-duped by date, matching `computeStreak`.
+- **AI insights grew without bound** — the de-dupe filter in `fetchAIInsight` used `||`, so refetching a type kept every earlier insight of that type instead of replacing it.
 
 ## Security notes
 

@@ -13,6 +13,51 @@ concurrency:
   cancel-in-progress: false # never cancel a deploy midway — let it finish
 
 jobs:
+  # Is deployment configured at all? The `secrets` context is not available in a
+  # job-level `if`, so presence has to be turned into an output here and gated on
+  # below. Without this, a repo that has not finished setting up deployment fails
+  # red on every merge — and a main branch that is always red teaches everyone to
+  # ignore a red main.
+  preflight:
+    name: Check deploy configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - name: Detect deploy secrets
+        id: check
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          missing=""
+          [ -z "$VERCEL_TOKEN" ] && missing="$missing VERCEL_TOKEN"
+          [ -z "$SUPABASE_URL" ] && missing="$missing EXPO_PUBLIC_SUPABASE_URL"
+          [ -z "$SUPABASE_ANON_KEY" ] && missing="$missing EXPO_PUBLIC_SUPABASE_ANON_KEY"
+
+          if [ -z "$missing" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "All deploy secrets present — the deploy job will run."
+            exit 0
+          fi
+
+          echo "configured=false" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Deploy skipped"
+            echo ""
+            echo "Deployment is not fully configured, so the deploy jobs were skipped."
+            echo "This is a skip, not a failure — the tests above still ran and still gate."
+            echo ""
+            echo "Missing repository secrets:"
+            for name in $missing; do echo "- \`$name\`"; done
+            echo ""
+            echo "Add them under **Settings → Secrets and variables → Actions → Secrets**."
+            echo "The deploy runs automatically once all three are present; no code change needed."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Deploy skipped — missing secrets:$missing"
+
   # The gate. These duplicate ci.yml deliberately: a workflow must not depend on
   # a *different* workflow having passed, so the checks that guard the deploy run
   # inside the deploy workflow itself.
@@ -61,7 +106,10 @@ jobs:
     timeout-minutes: 20
     # The whole point of this file: a red test blocks the deploy rather than
     # warning about it. Remove this line and the pipeline stops meaning anything.
-    needs: [quality, e2e]
+    # preflight only decides *whether deployment is set up*; it can never let a
+    # failing test through.
+    needs: [preflight, quality, e2e]
+    if: ${{ needs.preflight.outputs.configured == 'true' }}
     environment:
       name: production
       url: ${{ steps.deploy.outputs.url }}
@@ -76,8 +124,9 @@ jobs:
       - run: npm ci
 
       - name: Fail fast if deploy secrets are missing
-        # Without this, a missing secret surfaces as a confusing Vercel CLI error
-        # several minutes into the build.
+        # preflight already gates on presence; this catches the narrower case of a
+        # secret that exists but holds an empty value, which would otherwise
+        # surface as a confusing Vercel CLI error minutes into the build.
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
@@ -136,7 +185,7 @@ jobs:
     name: Deploy Supabase Edge Functions
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [quality, e2e]
+    needs: [preflight, quality, e2e]
     if: ${{ github.event_name == 'workflow_dispatch' }}
 
     steps:

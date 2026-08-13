@@ -68,8 +68,10 @@ same thing: written rules describe intent, enforced rules survive a bad day.
   A deploy that only one machine can reproduce is not a deploy.
 - **Nothing reaches production without the full suite green** — typecheck, unit tests
   across all four timezones, and Playwright e2e. *(Enforced: `deploy.yml` declares
-  `needs: [quality, e2e]`, so a red test blocks the deploy job rather than warning
-  about it.)*
+  `needs: [preflight, quality, e2e]`, so a red test blocks the deploy job rather than
+  warning about it.)* The `preflight` job only reports whether deploy secrets exist, so
+  the deploy **skips** rather than fails when deployment is not configured; it can never
+  let a failing test through.
 - Production deploys run only from `main`.
 - A database change is a migration file committed to `supabase/`, applied through the
   same reviewed path as code. Never hand-edit production schema to match local state.

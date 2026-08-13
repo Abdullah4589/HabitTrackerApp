@@ -82,6 +82,41 @@ Rules that block correct work are bugs in the rules. Say which rule is in the wa
 why, propose the change, and let the user decide — do not route around it, and do not
 silently disable a hook to get unblocked.
 
+## Agents and automation
+
+### Subagents (`.claude/agents/`)
+
+Three specialists, each scoped narrowly enough to be trustworthy. Hand work to one
+rather than doing it in the main thread when the task is self-contained and the
+main thread's context is better spent elsewhere.
+
+| Agent | Use it for | Notes |
+|---|---|---|
+| `regression-test-writer` | Turning a described bug into a test that fails on current code | Writes the test, never the fix. Must watch it fail and quote the failure. |
+| `backend-security-reviewer` | Reviewing `supabase/`, RLS, secret handling before a deploy | Read-only. Reports severity + `file:line` + fix; says plainly when something is fine. |
+| `docs-drift-auditor` | Checking the docs still describe the code | Read-only. Every "enforced by a hook" claim gets verified against the actual config. |
+
+Two rules apply to all three: the read-only agents report, they do not patch (the
+caller decides what changes), and none of them may weaken an assertion or manufacture a
+finding to look productive. A review that invents problems trains people to ignore it.
+
+### Scheduled loop (`.github/workflows/nightly-e2e.yml`)
+
+Runs the e2e suite against the **deployed** site at 02:00 UTC daily, which is a
+different question from CI: CI proves the code was correct when it merged, this proves
+production is still correct now. It catches expired credentials, a bad deploy, and
+upstream changes, none of which touch the repo.
+
+The handoff is the point. A failing run that nobody reads is the same as no run, so a
+failure **opens a labelled issue** with the Playwright output and a triage checklist,
+and a later passing run **closes it automatically**. Repeat failures comment on the
+existing issue rather than opening one per night, because a tracker full of duplicates
+gets muted.
+
+Requires the `PRODUCTION_URL` repository variable. `PLAYWRIGHT_BASE_URL` points the
+suite at a deployed URL and skips the local `webServer` entirely, since booting a local
+server while testing a remote one would be quietly misleading.
+
 ## Commands
 
 ```bash

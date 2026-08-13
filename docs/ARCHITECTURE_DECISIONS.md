@@ -280,6 +280,49 @@ with commit access.
 
 ---
 
+## ADR-012 - Specialist subagents and one scheduled loop
+
+**Decision.** Three narrowly-scoped subagents in `.claude/agents/`, and one scheduled
+workflow that tests production nightly and files its own issue when it fails.
+
+**Why subagents at all.** A single general-purpose thread carrying every instruction is
+worse at each of them, and the instructions that matter get diluted. Each agent here
+exists because its job has a rule the main thread keeps getting wrong under time
+pressure: the test writer must watch a test fail before believing it; the security
+reviewer must stay read-only and must be willing to report "no issues"; the docs auditor
+must rank by consequence rather than count. Those rules survive better in a file scoped
+to one job than as three more paragraphs in `CLAUDE.md`.
+
+Scoping is also a cost decision. The security reviewer runs on the most capable model
+and reads a handful of server files; the test writer runs on a cheaper one because its
+job is mechanical once the bug is described. Handing everything to one model at one
+setting pays the highest price on the easiest work.
+
+**Why a scheduled loop.** CI answers "was this correct when it merged". Nothing answered
+"is production still correct" - and the failures that question catches are exactly the
+ones no commit triggers: a rotated Supabase key, an expired certificate, a deploy that
+served a stale bundle. That class of failure is invisible until a user reports it.
+
+The loop is deliberately closed rather than fire-and-forget: a failure opens a labelled
+issue containing the actual Playwright output and a triage order, further failures
+comment on that issue instead of opening duplicates, and a passing run closes it. An
+alert with no owner and no lifecycle becomes noise within a fortnight, and a muted alert
+is worse than none because it is mistaken for coverage.
+
+**Rejected.** A single "do everything" agent (dilutes every instruction). Running the
+nightly suite against a preview deployment (it would test an artifact no user visits).
+Notifying by email (no state, no history, nothing to close).
+
+**Where it breaks.** The nightly run tests only what the e2e suite reaches, which today
+stops at the auth wall - a production failure in onboarding, habits, challenges, or AI
+insights would not be caught, because there is no seeded test account. That is the
+single biggest gap in the automation and it needs a dedicated Supabase test project to
+close. The loop also cannot distinguish "our deploy broke" from "Supabase is having an
+incident"; the issue body tells a human to check that first rather than pretending the
+workflow knows.
+
+---
+
 ## Summary
 
 | Layer | Choice | Main alternative | Deciding factor |
@@ -294,3 +337,4 @@ with commit access.
 | Testing | Playwright + Jest | Detox | Web build is the deployed artifact |
 | CI | Typecheck + 4 timezones + e2e | Single run | The date bug was invisible at UTC+0 |
 | Guardrails | Hooks + CI gating | Written rules only | Silent failures ignore prose |
+| Automation | Scoped subagents + nightly loop | One general agent | Diluted instructions, unowned alerts |

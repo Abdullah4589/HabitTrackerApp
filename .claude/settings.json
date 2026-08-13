@@ -1,5 +1,55 @@
 {
   "enabledPlugins": {
     "expo@claude-plugins-official": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Edit(./.env)",
+      "Edit(./.env.*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/block-secret-writes.mjs",
+            "timeout": 10,
+            "statusMessage": "Checking for secret files"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/block-risky-git.mjs",
+            "if": "Bash(git *)",
+            "timeout": 10,
+            "statusMessage": "Checking git safety rules"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/typecheck-changed.mjs",
+            "asyncRewake": true,
+            "timeout": 180,
+            "statusMessage": "Typechecking",
+            "rewakeSummary": "Typecheck failed"
+          }
+        ]
+      }
+    ]
   }
 }

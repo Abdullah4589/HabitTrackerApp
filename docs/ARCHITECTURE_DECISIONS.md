@@ -232,6 +232,54 @@ covered — gestures, haptics, notification permissions, and the `expo-audio` pa
 the auth wall: there is no seeded test account, so onboarding, habits, challenges and insights are
 unverified end to end. Closing that needs a dedicated Supabase test project with a seeded user.
 
+## ADR-011 — Guardrails are enforced, not just documented
+
+**Decision.** The rules that matter are implemented as Claude Code hooks
+(`.claude/hooks/`) and as CI job dependencies, not only written in `CLAUDE.md`.
+
+**Why.** `CLAUDE.md` was already a good *description* of the system — it explained the
+architecture, the sync pattern, the FK ordering. What it had no way to do was stop
+anything. A written rule is a request; it holds exactly as long as everyone reading it
+is careful, and the failure mode is silent. Three of the four bugs fixed in this repo
+were silent, so "be careful" is demonstrably not a control.
+
+Three things are therefore enforced rather than asked for:
+
+- **Secrets can't be written.** A `PreToolUse` hook refuses writes to `.env*`, private
+  keys, keystores, and similar. `.env.example` is explicitly allowed — it is a
+  committed template of placeholders, and a guardrail that makes the template
+  unmaintainable would just get switched off.
+- **`main` can't be pushed to, history can't be rewritten.** A `PreToolUse` hook on
+  Bash refuses pushes targeting `main`, `--force`, `--no-verify`, and
+  `git reset --hard`. `--force-with-lease` is allowed, because the rule is about
+  destroying other people's commits, not about never rewriting anything.
+- **Type errors surface immediately.** A `PostToolUse` hook runs `tsc --noEmit` after
+  every TypeScript edit, asynchronously so it never blocks, and reports failures back
+  within seconds. This is the guard that would have caught the missing
+  `setPasswordRecovery` action, which shipped as dead code precisely because nothing
+  typechecked between writing the screen and committing it.
+
+Deployment follows the same principle: `deploy.yml` declares `needs: [quality, e2e]`,
+so a red test *blocks* the deploy job. A pipeline that runs tests beside the deploy
+instead of before it is decoration.
+
+**Rejected.** Stronger prose in `CLAUDE.md` (the failure mode is silent, so prose does
+not help). A pre-commit framework such as Husky (it guards the commit, not the edit —
+useful, and complementary, but it fires long after the mistake and not at all for
+work that never reaches a commit).
+
+**Where it breaks.** Hooks run locally, so they protect this working copy, not the
+repository — anyone can push from a machine without them. The durable version of the
+`main` rule is a GitHub branch-protection rule requiring a passing CI check, which
+lives in repo settings rather than in code; the hook is the fast local echo of it, not
+a replacement. Every hook also fails open on an unparseable payload, which is the
+right default for a helper that must never wedge the editor, but it does mean a
+sufficiently strange input is not caught. And a `.claude/settings.json` in the repo is
+a file like any other — it is a guardrail against mistakes, not against an adversary
+with commit access.
+
+---
+
 ## Summary
 
 | Layer | Choice | Main alternative | Deciding factor |
@@ -245,3 +293,4 @@ unverified end to end. Closing that needs a dedicated Supabase test project with
 | Routing | Expo Router | React Navigation | URLs on web, legible structure |
 | Testing | Playwright + Jest | Detox | Web build is the deployed artifact |
 | CI | Typecheck + 4 timezones + e2e | Single run | The date bug was invisible at UTC+0 |
+| Guardrails | Hooks + CI gating | Written rules only | Silent failures ignore prose |

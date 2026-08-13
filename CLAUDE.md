@@ -4,6 +4,84 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 @AGENTS.md
 
+## Rules
+
+Hard rules for anyone — human or agent — working in this repo. The rest of this
+file is *description*; this section is *prescription*. Where a rule is enforced by
+a hook or by CI it says so, because an enforced rule and a written one are not the
+same thing: written rules describe intent, enforced rules survive a bad day.
+
+### Secrets
+
+- **Never write a credential into the repo.** Not in source, not in a test, not in
+  a commit message, not in a comment. *(Enforced: `.claude/hooks/block-secret-writes.mjs`
+  refuses writes to `.env*`, `*.pem`, `*.key`, keystores and similar.)*
+- The OpenRouter key lives only in Supabase Edge Function secrets. The two Supabase
+  values live only in the developer's local `.env`, which they edit by hand.
+- Adding a new environment variable means adding it to `.env.example` with a
+  **placeholder** value, so the next developer knows it exists.
+- `EXPO_PUBLIC_*` variables are inlined into the client bundle at build time and are
+  therefore public. Never put a secret behind that prefix.
+
+### Code and structure
+
+- New date logic goes through `src/date.ts`. Never derive a date key from
+  `toISOString()` — see the constraint in *Key constraints* below.
+- Screens live in `app/`, reusable logic in `src/`. A screen file should not contain
+  business logic worth unit-testing; move it to `src/` and test it there.
+- Use the tokens in `src/theme.ts` for colour, spacing, and radius. No hard-coded hex.
+- Match the surrounding code: same naming, same comment density, same idiom. A diff
+  that reads as though a different person wrote it is a diff that needs revising.
+- Don't add abstraction for a second caller that doesn't exist yet.
+
+### Testing
+
+- **A bug fix lands with a test that fails on the old code.** Not "a test" — a test
+  you have actually watched fail before the fix and pass after it. Three of the four
+  bugs listed under *Recently fixed* were silent, and a test that cannot fail would
+  not have caught any of them.
+- `npm test` (typecheck + unit) must pass before every commit. *(Enforced: the
+  `PostToolUse` typecheck hook runs after every TypeScript edit and reports failures
+  immediately; CI runs the full gate on every PR.)*
+- Tests must never require real credentials. Playwright supplies placeholder Supabase
+  values and intercepts the network calls it asserts on.
+- Date-sensitive logic needs a timezone test. CI runs the unit suite under UTC, +5,
+  −8 and +14 — a date bug invisible at UTC+0 fails there instead of in a user's streak.
+
+### Git and GitHub workflow
+
+- **`main` is only ever updated by merging a pull request whose CI passed.**
+  *(Enforced: `.claude/hooks/block-risky-git.mjs` refuses any push targeting `main`.)*
+- Work happens on a branch named `type/short-description` (`fix/`, `feat/`, `test/`,
+  `docs/`, `chore/`).
+- **Never force-push, never `--no-verify`, never `git reset --hard` on someone's
+  behalf.** *(Enforced: same hook.)* If history genuinely needs rewriting, explain why
+  and let the user run it.
+- Commit messages say *why*, not just *what*. If a commit fixes something subtle,
+  the message explains how it stayed hidden.
+- Never commit build output. `dist/`, `playwright-report/`, `test-results/` and
+  `.env*` are gitignored — if something needs a `git add -f`, that is a signal to stop.
+
+### Deployments
+
+- Deployment is CI's job, never a local `vercel --prod` or `eas submit` from a laptop.
+  A deploy that only one machine can reproduce is not a deploy.
+- **Nothing reaches production without the full suite green** — typecheck, unit tests
+  across all four timezones, and Playwright e2e. *(Enforced: `deploy.yml` declares
+  `needs: [quality, e2e]`, so a red test blocks the deploy job rather than warning
+  about it.)*
+- Production deploys run only from `main`.
+- A database change is a migration file committed to `supabase/`, applied through the
+  same reviewed path as code. Never hand-edit production schema to match local state.
+- Edge Function changes ship separately from the app bundle. Deploying the client does
+  not deploy `supabase/functions/` — say so explicitly when a change spans both.
+
+### When a rule is wrong
+
+Rules that block correct work are bugs in the rules. Say which rule is in the way and
+why, propose the change, and let the user decide — do not route around it, and do not
+silently disable a hook to get unblocked.
+
 ## Commands
 
 ```bash

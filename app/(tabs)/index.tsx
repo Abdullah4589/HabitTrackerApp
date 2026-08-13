@@ -18,6 +18,7 @@ import HabitCard from '../../src/components/HabitCard';
 import ProgressRing from '../../src/components/ProgressRing';
 import CelebrationOverlay from '../../src/components/CelebrationOverlay';
 import { playAllDoneSound } from '../../src/sound';
+import { todayKey } from '../../src/date';
 
 function greeting() {
   const h = new Date().getHours();
@@ -72,7 +73,7 @@ export default function HomeScreen() {
     if (result === 'completed') {
       // Re-read store state after update to count completions
       const { logs: updatedLogs } = useStore.getState();
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = todayKey();
       const newCompleted = habits.filter(h => {
         const log = updatedLogs.find(l => l.habitId === h.id && l.date === todayStr);
         return log && log.completedCount >= h.targetCount;

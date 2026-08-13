@@ -38,6 +38,9 @@ A mobile-first habit tracking app built with Expo SDK 56 and React Native. Track
 | Audio | expo-audio |
 | Notifications | expo-notifications |
 
+Why each of these was chosen, what was rejected, and where each decision stops being correct:
+[docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md).
+
 ## Getting started
 
 ### 1. Clone and install

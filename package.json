@@ -28,8 +28,13 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/jest": "^30.0.0",
     "@types/react": "~19.2.0",
+    "babel-jest": "^30.4.1",
     "babel-preset-expo": "~56.0.15",
+    "jest": "^30.4.2",
+    "ts-jest": "^29.4.12",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -37,7 +42,12 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "vercel-build": "expo export"
+    "vercel-build": "expo export",
+    "test:e2e": "playwright test",
+    "test:unit": "jest",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && npm run test:unit",
+    "test:unit:tz": "jest && TZ=Asia/Karachi jest && TZ=America/Los_Angeles jest && TZ=Pacific/Kiritimati jest"
   },
   "private": true
 }

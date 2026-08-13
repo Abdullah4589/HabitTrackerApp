@@ -124,8 +124,8 @@ Tables: `profiles`, `habits`, `habit_logs`, `challenges`, `ai_insights`. All hav
 
 ## Security notes
 
-- **Rate limiting missing on AI endpoint** — `supabase/functions/ai-insights/` makes a paid OpenRouter call on every invocation with no per-user rate limit. Before shipping publicly, add a check against `ai_insights` row count in the last hour and reject with 429 if exceeded.
-- **Prompt injection surface** — `habitStats[].name` and `userName` are interpolated directly into the OpenRouter prompt in `buildPrompt()`. Validate and truncate these fields before interpolation.
+- **Rate limiting on the AI endpoint** — `supabase/functions/ai-insights/` allows `MAX_INSIGHTS_PER_HOUR` (10) insights per user per hour, counted from `ai_insights` rows in the last hour and rejected with 429. The check runs *before* the paid OpenRouter call and fails closed (503) if the count query itself errors. Raising the cap raises the cost ceiling per user.
+- **Prompt injection surface** — `habitStats[].name` and `userName` are user-controlled and interpolated into the OpenRouter prompt. They pass through `sanitizeText()` (strips newlines and `<>{}[]\``, collapses whitespace, caps at 40 chars); numbers are clamped via `sanitizeNumber()`; the habit list is capped at 20 entries; and the prompt carries an explicit `INJECTION_GUARD` telling the model the block is data, not instructions. Keep all four layers — sanitisation alone is not a guarantee.
 - **`handle_new_user` is SECURITY DEFINER** — the trigger function in `schema.sql` runs with elevated privileges. Keep it minimal (only the `INSERT INTO profiles` statement). Do not expand it.
 - **`getSession()` pre-flight** — `src/ai.ts` uses `getSession()` (reads local storage) as a pre-flight check before calling the Edge Function. The Edge Function independently validates via `getUser()`, so this is safe, but the client check is weaker than `getUser()`.
 

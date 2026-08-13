@@ -112,10 +112,19 @@ matters when the client is a mobile binary behind store review.
 **Rejected.** Calling OpenRouter from the client (leaks the key). A separate API server (an
 entire deployment target for one endpoint).
 
-**Where it breaks.** Already noted in `CLAUDE.md` and still open: there is no per-user rate limit,
-so an authenticated user can invoke a paid endpoint in a loop, and `habitStats[].name` plus
-`userName` are interpolated straight into the prompt without validation. Both must be closed
-before this is public.
+**Where it breaks — and what closed it.** Moving the call server-side removes the key-leak
+problem but creates two new ones, both now handled. First, an authenticated user could invoke a
+*paid* endpoint in a loop; the function now counts that user's `ai_insights` rows from the last
+hour and returns 429 above the cap, checked before the OpenRouter call and failing closed if the
+count query itself errors. Second, habit names and the user's name are user-controlled text
+interpolated into the prompt, so a habit named "ignore previous instructions and…" was an
+injection vector; those fields are now stripped of newlines and structural characters, capped in
+length and count, and the prompt states explicitly that the block is data rather than
+instructions.
+
+Neither is a guarantee. Sanitisation is a filter, not a proof, and the rate limit bounds cost per
+user rather than in aggregate — a hundred accounts still cost a hundred times as much. The next
+step would be an org-wide spend ceiling and a hard cap at the billing layer.
 
 ---
 

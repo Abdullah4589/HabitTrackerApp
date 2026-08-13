@@ -48,8 +48,11 @@ export default function HistoryScreen() {
     setSummaryError(null);
     try {
       await fetchAIInsight(type);
-    } catch {
-      setSummaryError('Could not reach AI service. Try again later.');
+    } catch (e) {
+      // Surface the server's message when there is one — the rate-limit 429
+      // explains itself far better than a generic connection error.
+      const message = e instanceof Error && e.message ? e.message : '';
+      setSummaryError(message || 'Could not reach AI service. Try again later.');
     }
   };
   const router = useRouter();

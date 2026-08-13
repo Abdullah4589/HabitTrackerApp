@@ -213,7 +213,8 @@ days are always 24h. It is commented in place so it does not get "fixed" into a 
 ## ADR-010 — Testing strategy: prove the bug, then fix it
 
 **Decision.** Every defect found gets a failing test before it gets a fix, and CI runs typecheck,
-the unit suite across four timezones, and the Playwright e2e suite on every push and PR.
+the unit suite across four timezones, and the Playwright e2e suite on every pull request
+and on pushes to `main`.
 
 **Why.** Three of the four bugs above were silent — no crash, no error, nothing in a log. Reading
 carefully found them once, but reading does not scale and does not survive the next change. A test
@@ -245,7 +246,7 @@ were silent, so "be careful" is demonstrably not a control.
 
 Three things are therefore enforced rather than asked for:
 
-- **Secrets can't be written.** A `PreToolUse` hook refuses writes to `.env*`, private
+- **Secrets can't be written through the editor.** A `PreToolUse` hook refuses `Write` and `Edit` calls targeting `.env*`, private
   keys, keystores, and similar. `.env.example` is explicitly allowed — it is a
   committed template of placeholders, and a guardrail that makes the template
   unmaintainable would just get switched off.
@@ -259,7 +260,7 @@ Three things are therefore enforced rather than asked for:
   `setPasswordRecovery` action, which shipped as dead code precisely because nothing
   typechecked between writing the screen and committing it.
 
-Deployment follows the same principle: `deploy.yml` declares `needs: [quality, e2e]`,
+Deployment follows the same principle: `deploy.yml` declares `needs: [preflight, quality, e2e]`,
 so a red test *blocks* the deploy job. A pipeline that runs tests beside the deploy
 instead of before it is decoration.
 

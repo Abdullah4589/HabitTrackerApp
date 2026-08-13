@@ -1,8 +1,38 @@
 # HabitTrackerApp
 
-A mobile-first habit tracking app built with Expo SDK 56 and React Native. Track daily habits, build streaks, complete challenges, and get personalized AI coaching — all backed by Supabase with real-time cloud sync.
+A mobile-first habit tracking app built with Expo SDK 56 and React Native. Track daily habits, build streaks, complete challenges, and get personalized AI coaching — all backed by Supabase with cloud sync.
 
-**Live demo:** [habit-tracker-app-dusky-psi.vercel.app](https://habit-tracker-app-dusky-psi.vercel.app)
+**Live:** [habit-tracker-app-dusky-psi.vercel.app](https://habit-tracker-app-dusky-psi.vercel.app) · iOS, Android and web from one codebase
+
+[![CI](https://github.com/Abdullah4589/HabitTrackerApp/actions/workflows/ci.yml/badge.svg)](https://github.com/Abdullah4589/HabitTrackerApp/actions/workflows/ci.yml)
+[![Nightly e2e](https://github.com/Abdullah4589/HabitTrackerApp/actions/workflows/nightly-e2e.yml/badge.svg)](https://github.com/Abdullah4589/HabitTrackerApp/actions/workflows/nightly-e2e.yml)
+
+## How this is built and kept working
+
+The app is the visible half. The other half is how it gets shipped and how anyone knows it still works this morning.
+
+**Tested.** 83 unit tests over the store, AI stat computation and date helpers — two of which use `test.failing` to pin an open bug, so they turn red the day someone fixes it — plus 24 Playwright end-to-end specs against the real web build. CI runs the unit suite under four timezones — UTC, +5, −8 and +14 — because the worst bug found in this project was invisible at UTC+0.
+
+**Verified in production, not just in CI.** A nightly workflow runs the full e2e suite against the deployed site. CI proves the code was correct when it merged; that run proves production is still correct now, which is a different question and catches rotated credentials, a bad deploy, or an upstream change. A failure opens a GitHub issue with the Playwright output and a triage order; a later passing run closes it.
+
+**Guarded, not just documented.** Project rules are enforced rather than written down: hooks refuse writes to `.env` and private keys, refuse pushes to `main` and history rewrites, and typecheck after every TypeScript edit. The hooks have their own test suite — 20 cases asserting both that dangerous input is refused and that ordinary work is not. `main` is protected and deploys are gated on the full suite passing.
+
+**Decisions are written down.** Every significant choice — Expo, Zustand, Supabase, local-first sync, the AI Edge Function — is recorded in [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) with the alternatives that were rejected and the point at which the decision stops being correct.
+
+**Known gaps are stated, not hidden.** Three limitations are documented with reasoning rather than quietly left out: there is no retry on failed sync, the e2e suite stops at the auth wall, and the AI rate limit is per-user rather than aggregate. See the open issues in [CLAUDE.md](CLAUDE.md).
+
+### Bugs found by auditing this codebase against its own documentation
+
+All four shipped silently — nothing crashed, nothing was logged, nothing looked wrong.
+
+| Bug | User-visible effect |
+|---|---|
+| Day boundaries computed in UTC, not local time | The day rolled over at 5am for a user at UTC+5; a habit logged at 2am counted toward the previous day and could appear to break a streak |
+| Completions counted log rows, not distinct dates | Two rows for one day double-counted, so completion could exceed 100% |
+| Insight de-duplication used `\|\|` instead of dropping the type | The insight list grew without bound instead of replacing per type |
+| Password reset unreachable | Four separate faults — unregistered routes, a redirect to the app root, a missing store action, and no link from sign-in |
+
+Each fix ships with a test that fails on the old code. CI then caught a fifth on its first run — UTC-derived fixtures in the test suite itself.
 
 ## Screenshots
 
@@ -103,6 +133,7 @@ app/                    # Expo Router screens
     index.tsx           # Sign in
     sign-up.tsx         # Sign up
     forgot-password.tsx # Password reset request
+    reset-password.tsx  # Set a new password after following the emailed link
   (tabs)/               # Main tab navigator
     index.tsx           # Today — daily habit logging
     history.tsx         # Streaks, consistency chart, AI reflections
@@ -115,6 +146,7 @@ src/
   supabase.ts           # Supabase JS client
   types.ts              # Shared TypeScript types
   theme.ts              # Colors, spacing, and radius tokens
+  date.ts               # Local-time date keys — the one source for "what day is it"
   notifications.ts      # Push notification scheduling
   sound.ts              # Web audio no-op
   sound.native.ts       # Native audio (expo-audio)
@@ -123,6 +155,13 @@ supabase/
   schema.sql            # Full database schema with RLS policies
   functions/
     ai-insights/        # Deno Edge Function — calls OpenRouter, saves to DB
+
+test/                   # Jest — store, AI stats, date helpers
+e2e/                    # Playwright — auth routing and password reset
+.github/workflows/      # CI, gated deploy, nightly production e2e
+.claude/
+  hooks/                # Guardrails: secrets, git safety, typecheck (with tests)
+  agents/               # Scoped subagents for tests, security, docs drift
 ```
 
 ## Architecture highlights

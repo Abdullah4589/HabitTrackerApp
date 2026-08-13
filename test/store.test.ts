@@ -23,18 +23,22 @@ import { useStore } from '../src/store';
 import * as sync from '../src/sync';
 import * as ai from '../src/ai';
 import { Habit } from '../src/types';
+import { dateKey, todayKey } from '../src/date';
 
 const mockedSync = sync as jest.Mocked<typeof sync>;
 const mockedAi = ai as jest.Mocked<typeof ai>;
 
+// Fixture dates come from the production helpers on purpose: a test that
+// derives its own date keys in UTC while the code derives them locally passes
+// or fails depending on the hour it runs.
 function today(): string {
-  return new Date().toISOString().split('T')[0];
+  return todayKey();
 }
 
 function daysAgo(n: number): string {
   const d = new Date();
   d.setDate(d.getDate() - n);
-  return d.toISOString().split('T')[0];
+  return dateKey(d);
 }
 
 const baseHabit: Omit<Habit, 'id' | 'createdAt'> = {

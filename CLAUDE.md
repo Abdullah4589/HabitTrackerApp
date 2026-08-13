@@ -96,13 +96,19 @@ npx expo start --clear     # start with Metro cache wiped (use when modules feel
 npm test                   # typecheck + unit tests (the pre-commit gate)
 npm run typecheck          # tsc --noEmit
 npm run test:unit          # Jest (store, AI stats, date helpers)
-npm run test:unit:tz       # the unit suite under UTC, +5, -8 and +14
+npm run test:unit:tz       # the unit suite under UTC, +5, -8 and +14 (Linux/macOS only)
 npm run test:e2e           # Playwright against the Expo web build
 ```
 
 Playwright boots the web server itself (see `webServer` in `playwright.config.ts`)
 and uses placeholder Supabase credentials — tests must never require real secrets.
 CI runs all of the above on every push and PR (`.github/workflows/ci.yml`).
+
+**`test:unit:tz` is a no-op on Windows.** Node there does not pick up a `TZ` set by
+the shell (`process.env.TZ` is `undefined` and the offset never changes), so all four
+runs execute in the machine's own zone and prove nothing. **CI is the authoritative
+timezone check** — it runs on Linux, where `TZ` works. This is not theoretical: the
+matrix caught a real fixture bug at UTC+14 that four "passing" local runs had missed.
 
 ## Environment
 

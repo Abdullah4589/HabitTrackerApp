@@ -5,11 +5,16 @@ jest.mock('../src/supabase', () => ({ supabase: {} }));
 
 import { buildHabitStats } from '../src/ai';
 import { Habit, HabitLog } from '../src/types';
+import { dateKey } from '../src/date';
 
+// Derive fixture dates with the same helper the code uses. Deriving them from
+// toISOString() here instead would make the fixtures UTC while the code is
+// local, so the suite would pass or fail depending on the hour it ran — which
+// is exactly how these helpers broke the CI matrix at UTC+14.
 function daysAgo(n: number): string {
   const d = new Date();
   d.setDate(d.getDate() - n);
-  return d.toISOString().split('T')[0];
+  return dateKey(d);
 }
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {

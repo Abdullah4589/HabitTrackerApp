@@ -9,12 +9,18 @@ import {
   pushProfile,
   deleteHabitRemote,
   deleteHabitLog,
+  deleteChallengeRemote,
   pushAll,
   pullAll,
   pullAIInsights,
 } from './sync';
 import { fetchInsight } from './ai';
 import { dateKey, todayKey, parseDateKey } from './date';
+import {
+  computeBestStreak,
+  computeConsistencyFromSet,
+  computeStreak,
+} from './stats';
 
 function today(): string {
   return todayKey();
@@ -22,44 +28,6 @@ function today(): string {
 
 function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-}
-
-function getStreak(logs: HabitLog[], habitId: string): number {
-  const completedDates = new Set(
-    logs
-      .filter(l => l.habitId === habitId && l.fullyCompletedAt)
-      .map(l => l.date)
-  );
-  let streak = 0;
-  const d = new Date();
-  while (true) {
-    const key = dateKey(d);
-    if (completedDates.has(key)) {
-      streak++;
-      d.setDate(d.getDate() - 1);
-    } else {
-      break;
-    }
-  }
-  return streak;
-}
-
-function getBestStreakFn(logs: HabitLog[], habitId: string): number {
-  const dates = [...new Set(
-    logs.filter(l => l.habitId === habitId && l.fullyCompletedAt).map(l => l.date)
-  )].sort();
-  let best = 0;
-  let current = 0;
-  for (let i = 0; i < dates.length; i++) {
-    if (i === 0) {
-      current = 1;
-    } else {
-      const diff = (new Date(dates[i]).getTime() - new Date(dates[i - 1]).getTime()) / 86400000;
-      current = diff === 1 ? current + 1 : 1;
-    }
-    best = Math.max(best, current);
-  }
-  return best;
 }
 
 interface StoreState {
@@ -88,6 +56,7 @@ interface StoreState {
   // AI actions
   fetchAIInsight: (type: AIInsight['type']) => Promise<void>;
   getLatestInsight: (type: AIInsight['type']) => AIInsight | undefined;
+  clearAIInsights: () => void;
 
   // Data actions
   completeOnboarding: (userName: string, firstHabit: Omit<Habit, 'id' | 'createdAt'>) => void;
@@ -97,10 +66,13 @@ interface StoreState {
   deleteHabit: (id: string) => void;
   /** Returns 'completed' when habit reaches its target for the day */
   logHabit: (habitId: string) => 'incremented' | 'completed' | 'already_done';
+  logHabitForDate: (habitId: string, date: string) => 'incremented' | 'completed' | 'already_done';
   unlogHabit: (habitId: string) => void;
+  unlogHabitForDate: (habitId: string, date: string) => void;
   markChallengeDay: (challengeId: string) => void;
   claimChallengeReward: (challengeId: string) => void;
   addChallenge: (name: string, habitIds: string[], durationDays: number) => void;
+  deleteChallenge: (challengeId: string) => void;
 
   // Debug / dev tools
   debugMarkChallengeDay: (challengeId: string, date: string) => void;
@@ -177,6 +149,7 @@ export const useStore = create<StoreState>()(
         set({
           userId: null,
           isHydrating: false,
+          passwordRecovery: false,
           userName: '',
           onboardingComplete: false,
           habits: [],
@@ -248,21 +221,37 @@ export const useStore = create<StoreState>()(
       },
 
       deleteHabit(id) {
-        set(s => ({
-          habits: s.habits.filter(h => h.id !== id),
-          logs: s.logs.filter(l => l.habitId !== id),
-        }));
+        const changedChallenges: Challenge[] = [];
+        set(s => {
+          const nextChallenges = s.challenges.map(c => {
+            if (!c.habitIds.includes(id)) return c;
+            const updated = { ...c, habitIds: c.habitIds.filter(hId => hId !== id) };
+            changedChallenges.push(updated);
+            return updated;
+          });
+          return {
+            habits: s.habits.filter(h => h.id !== id),
+            logs: s.logs.filter(l => l.habitId !== id),
+            challenges: nextChallenges,
+          };
+        });
 
         const { userId } = get();
-        if (userId) deleteHabitRemote(id).catch(console.error);
+        if (userId) {
+          deleteHabitRemote(id).catch(console.error);
+          changedChallenges.forEach(c => pushChallenge(userId, c).catch(console.error));
+        }
       },
 
       logHabit(habitId) {
+        return get().logHabitForDate(habitId, today());
+      },
+
+      logHabitForDate(habitId, date) {
         const { habits, logs } = get();
         const habit = habits.find(h => h.id === habitId);
         if (!habit) return 'incremented';
 
-        const date = today();
         const existing = logs.find(l => l.habitId === habitId && l.date === date);
 
         if (existing && existing.completedCount >= habit.targetCount) {
@@ -322,11 +311,15 @@ export const useStore = create<StoreState>()(
       },
 
       unlogHabit(habitId) {
+        get().unlogHabitForDate(habitId, today());
+      },
+
+      unlogHabitForDate(habitId, date) {
         const { logs } = get();
-        const date = today();
         const existing = logs.find(l => l.habitId === habitId && l.date === date);
         if (!existing || existing.completedCount === 0) return;
 
+        const wasComplete = Boolean(existing.fullyCompletedAt);
         const newCount = existing.completedCount - 1;
 
         if (newCount === 0) {
@@ -341,6 +334,30 @@ export const useStore = create<StoreState>()(
           }));
         }
 
+        const changedChallenges: Challenge[] = [];
+        if (wasComplete) {
+          const remainingLogs = get().logs;
+          set(s => ({
+            challenges: s.challenges.map(c => {
+              if (!c.habitIds.includes(habitId) || !c.completedDays.includes(date)) {
+                return c;
+              }
+              const anyOtherComplete = c.habitIds.some(otherId =>
+                remainingLogs.some(
+                  l => l.habitId === otherId && l.date === date && Boolean(l.fullyCompletedAt),
+                ),
+              );
+              if (anyOtherComplete) return c;
+              const updated = {
+                ...c,
+                completedDays: c.completedDays.filter(d => d !== date),
+              };
+              changedChallenges.push(updated);
+              return updated;
+            }),
+          }));
+        }
+
         const { userId } = get();
         if (userId) {
           if (newCount === 0) {
@@ -349,6 +366,7 @@ export const useStore = create<StoreState>()(
             const updated = get().logs.find(l => l.habitId === habitId && l.date === date);
             if (updated) pushHabitLog(userId, updated).catch(e => console.error('[sync:unlogHabit]', e));
           }
+          changedChallenges.forEach(c => pushChallenge(userId, c).catch(console.error));
         }
       },
 
@@ -395,6 +413,15 @@ export const useStore = create<StoreState>()(
         if (userId) pushChallenge(userId, challenge).catch(console.error);
       },
 
+      deleteChallenge(challengeId) {
+        set(s => ({
+          challenges: s.challenges.filter(c => c.id !== challengeId),
+        }));
+
+        const { userId } = get();
+        if (userId) deleteChallengeRemote(challengeId).catch(console.error);
+      },
+
       // ── AI actions ──────────────────────────────────────────
 
       async fetchAIInsight(type) {
@@ -405,8 +432,7 @@ export const useStore = create<StoreState>()(
           const insight = await fetchInsight(type, habits, logs, userName);
           set(s => ({
             // Keep only the newest insight per type: drop every existing entry of
-            // this type before prepending. (The previous `||` kept stale entries
-            // whenever the id differed, so the list grew on every refetch.)
+            // this type before prepending.
             aiInsights: [insight, ...s.aiInsights.filter(i => i.type !== type)],
             aiLoading: false,
           }));
@@ -419,6 +445,10 @@ export const useStore = create<StoreState>()(
 
       getLatestInsight(type) {
         return get().aiInsights.find(i => i.type === type);
+      },
+
+      clearAIInsights() {
+        set({ aiInsights: [] });
       },
 
       // ── Debug / dev tools (no remote sync intentionally) ────
@@ -455,23 +485,28 @@ export const useStore = create<StoreState>()(
 
         const newCompletedDays = [...new Set([...challenge.completedDays, ...dates])];
 
-        const newLogs = [...logs];
+        // Clone objects instead of mutating existing log entries in place.
+        const newLogs = logs.map(l => ({ ...l }));
         for (const date of dates) {
           for (const habitId of challenge.habitIds) {
             const habit = habits.find(h => h.id === habitId);
             if (!habit) continue;
-            const existing = newLogs.find(l => l.habitId === habitId && l.date === date);
-            if (existing?.fullyCompletedAt) continue;
-            if (existing) {
-              existing.completedCount = habit.targetCount;
-              existing.fullyCompletedAt = new Date(date + 'T12:00:00').toISOString();
+            const existingIndex = newLogs.findIndex(l => l.habitId === habitId && l.date === date);
+            if (existingIndex >= 0 && newLogs[existingIndex].fullyCompletedAt) continue;
+            const completedAt = new Date(date + 'T12:00:00').toISOString();
+            if (existingIndex >= 0) {
+              newLogs[existingIndex] = {
+                ...newLogs[existingIndex],
+                completedCount: habit.targetCount,
+                fullyCompletedAt: completedAt,
+              };
             } else {
               newLogs.push({
                 id: uid(),
                 habitId,
                 date,
                 completedCount: habit.targetCount,
-                fullyCompletedAt: new Date(date + 'T12:00:00').toISOString(),
+                fullyCompletedAt: completedAt,
               });
             }
           }
@@ -523,11 +558,11 @@ export const useStore = create<StoreState>()(
       // ── Selectors ───────────────────────────────────────────
 
       getStreak(habitId) {
-        return getStreak(get().logs, habitId);
+        return computeStreak(get().logs, habitId);
       },
 
       getBestStreak(habitId) {
-        return getBestStreakFn(get().logs, habitId);
+        return computeBestStreak(get().logs, habitId);
       },
 
       getTodayLog(habitId) {
@@ -536,27 +571,21 @@ export const useStore = create<StoreState>()(
       },
 
       getConsistencyData(habitId, weeks) {
-        const result: boolean[] = [];
-        const d = new Date();
         const completedDates = new Set(
           get()
             .logs.filter(l => l.habitId === habitId && l.fullyCompletedAt)
-            .map(l => l.date)
+            .map(l => l.date),
         );
-        for (let i = weeks * 7 - 1; i >= 0; i--) {
-          const past = new Date(d);
-          past.setDate(d.getDate() - i);
-          result.push(completedDates.has(dateKey(past)));
-        }
-        return result;
+        return computeConsistencyFromSet(completedDates, weeks);
       },
 
       getAllCompletedLogs() {
         const { logs, habits } = get();
+        const habitMap = new Map(habits.map(h => [h.id, h]));
         return logs
           .filter(l => l.fullyCompletedAt)
           .sort((a, b) => (b.fullyCompletedAt! > a.fullyCompletedAt! ? 1 : -1))
-          .map(l => ({ ...l, habit: habits.find(h => h.id === l.habitId) }));
+          .map(l => ({ ...l, habit: habitMap.get(l.habitId) }));
       },
     }),
     {

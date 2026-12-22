@@ -3,6 +3,8 @@ import { Animated, View, Text, StyleSheet } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { Colors } from '../theme';
 
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
 interface Props {
   progress: number;
   size?: number;
@@ -11,30 +13,39 @@ interface Props {
   label?: string;
 }
 
-export default function ProgressRing({
+/**
+ * Animated SVG progress ring.
+ *
+ * Uses `Animated.createAnimatedComponent(Circle)` instead of an JS-side
+ * `addListener(setState)` loop so ring transitions never trigger React
+ * re-renders per frame.
+ */
+function ProgressRing({
   progress,
   size = 72,
-  strokeWidth = 4,
-  color = Colors.accent,
+  strokeWidth = 5,
+  color = Colors.accentBright,
   label,
 }: Props) {
+  const clamped = Math.max(0, Math.min(1, progress));
   const radius = (size - strokeWidth) / 2;
   const circumference = radius * 2 * Math.PI;
-  const [displayProgress, setDisplayProgress] = React.useState(progress);
-  const animVal = useRef(new Animated.Value(progress)).current;
+  const animVal = useRef(new Animated.Value(clamped)).current;
 
   useEffect(() => {
     Animated.spring(animVal, {
-      toValue: progress,
+      toValue: clamped,
       useNativeDriver: false,
-      tension: 60,
-      friction: 8,
+      tension: 65,
+      friction: 9,
     }).start();
-    const id = animVal.addListener(({ value }) => setDisplayProgress(value));
-    return () => animVal.removeListener(id);
-  }, [progress]);
+  }, [clamped, animVal]);
 
-  const strokeDashoffset = circumference * (1 - displayProgress);
+  const strokeDashoffset = animVal.interpolate({
+    inputRange: [0, 1],
+    outputRange: [circumference, 0],
+    extrapolate: 'clamp',
+  });
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
@@ -43,11 +54,11 @@ export default function ProgressRing({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={Colors.border}
+          stroke={Colors.borderStrong}
           strokeWidth={strokeWidth}
           fill="none"
         />
-        <Circle
+        <AnimatedCircle
           cx={size / 2}
           cy={size / 2}
           r={radius}
@@ -69,9 +80,12 @@ export default function ProgressRing({
   );
 }
 
+export default React.memo(ProgressRing);
+
 const styles = StyleSheet.create({
   label: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.2,
   },
 });

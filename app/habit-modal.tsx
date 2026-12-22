@@ -73,7 +73,7 @@ export default function HabitModal() {
         const updatedHabits = existing
           ? habits.map(h => h.id === existing.id ? { ...h, ...data } : h)
           : [...habits, { id: 'new', createdAt: new Date().toISOString(), ...data }];
-        await scheduleHabitReminders(updatedHabits as any);
+        await scheduleHabitReminders(updatedHabits);
       }
     } catch {/* notifications optional */}
 

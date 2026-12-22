@@ -10,22 +10,19 @@ interface Props {
   size?: number;
   strokeWidth?: number;
   color?: string;
+  trackColor?: string;
   label?: string;
+  labelSize?: number;
 }
 
-/**
- * Animated SVG progress ring.
- *
- * Uses `Animated.createAnimatedComponent(Circle)` instead of an JS-side
- * `addListener(setState)` loop so ring transitions never trigger React
- * re-renders per frame.
- */
 function ProgressRing({
   progress,
   size = 72,
-  strokeWidth = 5,
-  color = Colors.accentBright,
+  strokeWidth = 7,
+  color = Colors.accent,
+  trackColor = Colors.surfaceMuted,
   label,
+  labelSize,
 }: Props) {
   const clamped = Math.max(0, Math.min(1, progress));
   const radius = (size - strokeWidth) / 2;
@@ -54,7 +51,7 @@ function ProgressRing({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={Colors.borderStrong}
+          stroke={trackColor}
           strokeWidth={strokeWidth}
           fill="none"
         />
@@ -74,7 +71,14 @@ function ProgressRing({
         />
       </Svg>
       {label !== undefined && (
-        <Text style={[styles.label, { color }]}>{label}</Text>
+        <Text
+          style={[
+            styles.label,
+            { color: Colors.textPrimary, fontSize: labelSize ?? Math.max(12, Math.round(size * 0.21)) },
+          ]}
+        >
+          {label}
+        </Text>
       )}
     </View>
   );
@@ -84,8 +88,7 @@ export default React.memo(ProgressRing);
 
 const styles = StyleSheet.create({
   label: {
-    fontSize: 13,
     fontWeight: '800',
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
 });

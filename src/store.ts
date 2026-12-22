@@ -1,7 +1,16 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Habit, HabitLog, Challenge, AIInsight } from './types';
+import {
+  Habit,
+  HabitLog,
+  Challenge,
+  AIInsight,
+  HabitCategory,
+  MoodValue,
+  DailyReflection,
+  FocusSession,
+} from './types';
 import {
   pushHabit,
   pushHabitLog,
@@ -45,9 +54,23 @@ interface StoreState {
   logs: HabitLog[];
   challenges: Challenge[];
 
+  // Local-first wellness features (persisted locally, Supabase schema untouched)
+  habitCategories: Record<string, HabitCategory>;
+  dailyReflections: Record<string, DailyReflection>;
+  focusSessions: FocusSession[];
+  streakFreezes: number;
+  frozenDates: string[];
+
   // AI insights (in-memory, pulled from remote on hydration)
   aiInsights: AIInsight[];
   aiLoading: boolean;
+
+  // Local wellness actions
+  setHabitCategory: (habitId: string, category: HabitCategory) => void;
+  setDailyMood: (date: string, mood: MoodValue) => void;
+  setDailyNote: (date: string, note: string) => void;
+  logFocusSession: (minutes: number, habitId?: string) => void;
+  useStreakFreeze: (date: string) => boolean;
 
   // Auth actions
   hydrateFromRemote: (userId: string) => Promise<void>;
@@ -100,6 +123,11 @@ export const useStore = create<StoreState>()(
       habits: [],
       logs: [],
       challenges: [],
+      habitCategories: {},
+      dailyReflections: {},
+      focusSessions: [],
+      streakFreezes: 2,
+      frozenDates: [],
       aiInsights: [],
       aiLoading: false,
 
@@ -155,6 +183,11 @@ export const useStore = create<StoreState>()(
           habits: [],
           logs: [],
           challenges: [],
+          habitCategories: {},
+          dailyReflections: {},
+          focusSessions: [],
+          streakFreezes: 2,
+          frozenDates: [],
           aiInsights: [],
           aiLoading: false,
         });
@@ -451,6 +484,64 @@ export const useStore = create<StoreState>()(
         set({ aiInsights: [] });
       },
 
+      // ── Local-first wellness actions ────────────────────────
+
+      setHabitCategory(habitId, category) {
+        set(s => ({
+          habitCategories: { ...s.habitCategories, [habitId]: category },
+        }));
+      },
+
+      setDailyMood(date, mood) {
+        set(s => ({
+          dailyReflections: {
+            ...s.dailyReflections,
+            [date]: {
+              ...s.dailyReflections[date],
+              mood,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        }));
+      },
+
+      setDailyNote(date, note) {
+        set(s => ({
+          dailyReflections: {
+            ...s.dailyReflections,
+            [date]: {
+              ...s.dailyReflections[date],
+              note,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        }));
+      },
+
+      logFocusSession(minutes, habitId) {
+        if (minutes <= 0) return;
+        const session: FocusSession = {
+          id: uid(),
+          date: today(),
+          minutes,
+          habitId,
+          completedAt: new Date().toISOString(),
+        };
+        set(s => ({
+          focusSessions: [session, ...s.focusSessions],
+        }));
+      },
+
+      useStreakFreeze(date) {
+        const { streakFreezes, frozenDates } = get();
+        if (streakFreezes <= 0 || frozenDates.includes(date)) return false;
+        set({
+          streakFreezes: streakFreezes - 1,
+          frozenDates: [...frozenDates, date],
+        });
+        return true;
+      },
+
       // ── Debug / dev tools (no remote sync intentionally) ────
 
       debugMarkChallengeDay(challengeId, date) {
@@ -598,6 +689,11 @@ export const useStore = create<StoreState>()(
         habits: state.habits,
         logs: state.logs,
         challenges: state.challenges,
+        habitCategories: state.habitCategories,
+        dailyReflections: state.dailyReflections,
+        focusSessions: state.focusSessions,
+        streakFreezes: state.streakFreezes,
+        frozenDates: state.frozenDates,
       }),
     }
   )

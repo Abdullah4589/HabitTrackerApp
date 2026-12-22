@@ -6,8 +6,6 @@ import { LogIndex, computeConsistencyFromSet } from '../stats';
 
 const WEEKS = 4;
 const TOTAL_DAYS = WEEKS * 7;
-const DOT_SIZE = 8;
-const DOT_GAP = 3;
 
 interface Props {
   habits: Habit[];
@@ -40,9 +38,9 @@ function ConsistencyChart({ habits, logIndex }: Props) {
               <Text style={styles.habitLabel} numberOfLines={1}>
                 {habit.icon} {habit.name}
               </Text>
-              <Text style={[styles.pctText, { color: pct >= 70 ? habit.color : Colors.textSubtle }]}>
-                {pct}%
-              </Text>
+              <View style={[styles.pctBadge, { backgroundColor: habit.color + '20' }]}>
+                <Text style={[styles.pctText, { color: habit.color }]}>{pct}%</Text>
+              </View>
             </View>
             <View style={styles.circlesRow}>
               {data.map((done, i) => (
@@ -51,7 +49,6 @@ function ConsistencyChart({ habits, logIndex }: Props) {
                   style={[
                     styles.circle,
                     { backgroundColor: done ? habit.color : Colors.surfaceMuted },
-                    !done && styles.circleEmpty,
                   ]}
                 />
               ))}
@@ -71,7 +68,7 @@ export default React.memo(ConsistencyChart);
 
 const styles = StyleSheet.create({
   row: {
-    marginBottom: 12,
+    marginBottom: 14,
     gap: 6,
   },
   labelCol: {
@@ -82,28 +79,29 @@ const styles = StyleSheet.create({
   habitLabel: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '600',
-    color: Colors.textSecondary,
+    fontWeight: '700',
+    color: Colors.textPrimary,
     marginRight: 8,
   },
+  pctBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
   pctText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '800',
   },
   circlesRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: DOT_GAP,
+    gap: 3,
   },
   circle: {
     flex: 1,
-    height: DOT_SIZE + 4,
-    borderRadius: Radii.xs / 2,
-  },
-  circleEmpty: {
-    borderWidth: 1,
-    borderColor: Colors.border,
+    height: 12,
+    borderRadius: 4,
   },
   dayLabels: {
     flexDirection: 'row',
@@ -113,7 +111,7 @@ const styles = StyleSheet.create({
   dayLabel: {
     fontSize: 10,
     color: Colors.textSubtle,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   empty: {
     padding: 20,

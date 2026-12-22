@@ -12,23 +12,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useStore } from '../../src/store';
-import { Colors, Radii, Spacing } from '../../src/theme';
+import { Colors, Radii, Shadows, Spacing } from '../../src/theme';
 import ProgressRing from '../../src/components/ProgressRing';
 import CelebrationOverlay from '../../src/components/CelebrationOverlay';
 import { playChallengeSound } from '../../src/sound';
-import { addDays, dateKey, parseDateKey } from '../../src/date';
+import { addDays, parseDateKey } from '../../src/date';
 
 const DURATIONS = [3, 7, 14, 21, 30];
 
 function formatStartDate(dateStr: string): string {
-  // Use parseDateKey so YYYY-MM-DD keys stay on the local calendar date
   return parseDateKey(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-function pastDate(daysAgo: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return dateKey(d);
 }
 
 export default function ChallengesScreen() {
@@ -37,17 +30,9 @@ export default function ChallengesScreen() {
   const claimChallengeReward = useStore(s => s.claimChallengeReward);
   const addChallenge = useStore(s => s.addChallenge);
   const deleteChallenge = useStore(s => s.deleteChallenge);
-  const debugMarkChallengeDay = useStore(s => s.debugMarkChallengeDay);
-  const debugResetChallenge = useStore(s => s.debugResetChallenge);
-  const debugAddHabitLog = useStore(s => s.debugAddHabitLog);
-  const debugFillChallenge = useStore(s => s.debugFillChallenge);
 
   const [rewardChallenge, setRewardChallenge] = useState<string | null>(null);
   const [showNewChallenge, setShowNewChallenge] = useState(false);
-  const [showDevTools, setShowDevTools] = useState(false);
-  const [devTapCount, setDevTapCount] = useState(0);
-
-  // New challenge form state
   const [challengeName, setChallengeName] = useState('');
   const [challengeDuration, setChallengeDuration] = useState(7);
   const [selectedHabitIds, setSelectedHabitIds] = useState<string[]>([]);
@@ -65,11 +50,9 @@ export default function ChallengesScreen() {
 
   const handleDeleteChallenge = (id: string, name: string) => {
     if (Platform.OS === 'web') {
-      if (window.confirm(`Delete challenge "${name}"?`)) {
-        deleteChallenge(id);
-      }
+      if (window.confirm(`Delete quest "${name}"?`)) deleteChallenge(id);
     } else {
-      Alert.alert('Delete Challenge', `Delete "${name}"?`, [
+      Alert.alert('Delete Quest', `Delete "${name}"?`, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => deleteChallenge(id) },
       ]);
@@ -82,7 +65,7 @@ export default function ChallengesScreen() {
 
   const handleCreateChallenge = () => {
     if (selectedHabitIds.length === 0) return;
-    const name = challengeName.trim() || `${challengeDuration}-Day Challenge`;
+    const name = challengeName.trim() || `${challengeDuration}-Day Wellness Quest`;
     addChallenge(name, selectedHabitIds, challengeDuration);
     setShowNewChallenge(false);
     setChallengeName('');
@@ -97,82 +80,20 @@ export default function ChallengesScreen() {
     );
   };
 
-  const handleTitleTap = () => {
-    const next = devTapCount + 1;
-    setDevTapCount(next);
-    if (next >= 5) {
-      setShowDevTools(v => !v);
-      setDevTapCount(0);
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={handleTitleTap} activeOpacity={1}>
-            <Text style={styles.title}>Challenges</Text>
-          </TouchableOpacity>
-          <Text style={styles.subtitle}>Stay consistent, earn milestones.</Text>
+          <Text style={styles.title}>Quests 🏆</Text>
+          <Text style={styles.subtitle}>Stay consistent, unlock joyful milestones.</Text>
         </View>
-
-        {/* Dev Tools Panel */}
-        {__DEV__ && showDevTools && (
-          <View style={styles.devPanel}>
-            <Text style={styles.devTitle}>🛠 Dev Tools</Text>
-            <Text style={styles.devHint}>Tap title 5× to toggle</Text>
-            {active.map(c => (
-              <View key={c.id} style={styles.devChallenge}>
-                <Text style={styles.devChallengeLabel} numberOfLines={1}>{c.name}</Text>
-                <View style={styles.devBtnRow}>
-                  {[2, 1, 0].map(daysAgo => (
-                    <TouchableOpacity
-                      key={daysAgo}
-                      style={styles.devBtn}
-                      onPress={() => {
-                        const date = pastDate(daysAgo);
-                        debugMarkChallengeDay(c.id, date);
-                        c.habitIds.forEach(hId => debugAddHabitLog(hId, date));
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                      }}
-                    >
-                      <Text style={styles.devBtnText}>
-                        {daysAgo === 0 ? 'Today' : `-${daysAgo}d`}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                  <TouchableOpacity
-                    style={[styles.devBtn, styles.devBtnFill]}
-                    onPress={() => {
-                      debugFillChallenge(c.id);
-                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                    }}
-                  >
-                    <Text style={styles.devBtnText}>Fill All</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.devBtn, styles.devBtnReset]}
-                    onPress={() => {
-                      debugResetChallenge(c.id);
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                    }}
-                  >
-                    <Text style={styles.devBtnText}>Reset</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ))}
-            {active.length === 0 && (
-              <Text style={styles.devHint}>No active challenges to test.</Text>
-            )}
-          </View>
-        )}
 
         {active.length === 0 && past.length === 0 && (
           <View style={styles.empty}>
-            <Text style={styles.emptyEmoji}>🏆</Text>
+            <Text style={styles.emptyEmoji}>🎯</Text>
+            <Text style={styles.emptyTitle}>No quests yet</Text>
             <Text style={styles.emptyText}>
-              Complete onboarding to start your first 3-day challenge, or create one below!
+              Create your first challenge below and stack consecutive wins!
             </Text>
           </View>
         )}
@@ -185,20 +106,23 @@ export default function ChallengesScreen() {
           const color = linkedHabits[0]?.color ?? Colors.accent;
 
           return (
-            <View key={challenge.id} style={[styles.challengeCard, { borderColor: color + '55' }]}>
+            <View
+              key={challenge.id}
+              style={[styles.challengeCard, { borderColor: color + '55', backgroundColor: color + '0D' }]}
+            >
               <View style={styles.challengeHeader}>
                 <View style={styles.challengeHeaderText}>
                   <Text style={styles.challengeName}>{challenge.name}</Text>
                   <Text style={styles.challengeMeta}>
-                    Started {formatStartDate(challenge.startDate)} ·{' '}
-                    {challenge.completedDays.length}/{challenge.durationDays} days done
+                    Started {formatStartDate(challenge.startDate)} · {challenge.completedDays.length}/{challenge.durationDays} days
                   </Text>
                 </View>
                 <ProgressRing
                   progress={challenge.completedDays.length / challenge.durationDays}
-                  size={52}
-                  strokeWidth={4}
+                  size={56}
+                  strokeWidth={6}
                   color={color}
+                  trackColor={Colors.white}
                   label={`${Math.round((challenge.completedDays.length / challenge.durationDays) * 100)}%`}
                 />
               </View>
@@ -211,7 +135,6 @@ export default function ChallengesScreen() {
                 ))}
               </View>
 
-              {/* Day circles */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayScroll}>
                 <View style={styles.dayRow}>
                   {Array.from({ length: challenge.durationDays }).map((_, i) => {
@@ -258,25 +181,24 @@ export default function ChallengesScreen() {
           );
         })}
 
-        {/* Create New Challenge */}
         {habits.length > 0 && !showNewChallenge && (
           <TouchableOpacity
             style={styles.newChallengeBtn}
             onPress={() => setShowNewChallenge(true)}
             activeOpacity={0.85}
           >
-            <Text style={styles.newChallengeBtnText}>+ New Challenge</Text>
+            <Text style={styles.newChallengeBtnText}>+ Start a New Quest</Text>
           </TouchableOpacity>
         )}
 
         {showNewChallenge && (
           <View style={styles.newChallengeCard}>
-            <Text style={styles.newChallengeTitle}>Create Challenge</Text>
+            <Text style={styles.newChallengeTitle}>Create Quest ✨</Text>
 
             <Text style={styles.formLabel}>NAME</Text>
             <TextInput
               style={styles.formInput}
-              placeholder="e.g. 7-Day Focus Sprint"
+              placeholder="e.g. 7-Day Morning Glow"
               placeholderTextColor={Colors.textSubtle}
               value={challengeName}
               onChangeText={setChallengeName}
@@ -340,16 +262,15 @@ export default function ChallengesScreen() {
                 onPress={handleCreateChallenge}
                 disabled={selectedHabitIds.length === 0}
               >
-                <Text style={styles.createFormText}>Start Challenge</Text>
+                <Text style={styles.createFormText}>Launch Quest 🚀</Text>
               </TouchableOpacity>
             </View>
           </View>
         )}
 
-        {/* Past Challenges */}
         {past.length > 0 && (
           <View style={styles.pastSection}>
-            <Text style={styles.pastHeading}>Completed Challenges</Text>
+            <Text style={styles.pastHeading}>Completed Quests</Text>
             {past.map(c => (
               <View key={c.id} style={styles.pastCard}>
                 <View style={{ flex: 1 }}>
@@ -371,7 +292,7 @@ export default function ChallengesScreen() {
 
       <CelebrationOverlay
         visible={Boolean(rewardChallenge)}
-        title="Challenge Complete!"
+        title="Quest Complete! 🏆"
         subtitle={
           claimedChallenge
             ? `You crushed "${claimedChallenge.name}" for ${claimedChallenge.durationDays} days!`
@@ -394,82 +315,38 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === 'android' ? 16 : 8,
   },
   header: {
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   title: {
     fontSize: 28,
-    fontWeight: '800',
+    fontWeight: '900',
     color: Colors.textPrimary,
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
   },
   subtitle: {
     fontSize: 13,
     color: Colors.textMuted,
+    fontWeight: '600',
     marginTop: 2,
-  },
-  devPanel: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.amber,
-    padding: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  devTitle: {
-    color: Colors.amber,
-    fontWeight: '800',
-    fontSize: 14,
-  },
-  devHint: {
-    color: Colors.textSubtle,
-    fontSize: 11,
-    marginBottom: 8,
-  },
-  devChallenge: {
-    marginTop: 8,
-  },
-  devChallengeLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  devBtnRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  devBtn: {
-    backgroundColor: Colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radii.sm,
-  },
-  devBtnFill: {
-    borderColor: Colors.accent,
-  },
-  devBtnReset: {
-    borderColor: Colors.rose,
-  },
-  devBtnText: {
-    color: Colors.textPrimary,
-    fontSize: 11,
-    fontWeight: '700',
   },
   empty: {
     backgroundColor: Colors.card,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
+    borderRadius: Radii.xl,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     padding: Spacing.xl,
     alignItems: 'center',
     marginBottom: Spacing.md,
   },
   emptyEmoji: {
-    fontSize: 40,
+    fontSize: 42,
     marginBottom: Spacing.sm,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: Colors.textPrimary,
+    marginBottom: 4,
   },
   emptyText: {
     color: Colors.textMuted,
@@ -478,11 +355,11 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   challengeCard: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
+    borderRadius: Radii.xl,
+    borderWidth: 1.5,
     padding: Spacing.md,
     marginBottom: Spacing.md,
+    ...Shadows.card,
   },
   challengeHeader: {
     flexDirection: 'row',
@@ -495,13 +372,14 @@ const styles = StyleSheet.create({
     paddingRight: Spacing.sm,
   },
   challengeName: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '900',
     color: Colors.textPrimary,
   },
   challengeMeta: {
     fontSize: 12,
-    color: Colors.textMuted,
+    color: Colors.textSecondary,
+    fontWeight: '600',
     marginTop: 2,
   },
   chipWrap: {
@@ -511,17 +389,15 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   habitChip: {
-    backgroundColor: Colors.surfaceMuted,
+    backgroundColor: Colors.white,
     borderRadius: Radii.pill,
-    borderWidth: 1,
-    borderColor: Colors.border,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
   habitChipText: {
     fontSize: 12,
-    color: Colors.textSecondary,
-    fontWeight: '600',
+    color: Colors.textPrimary,
+    fontWeight: '700',
   },
   dayScroll: {
     marginBottom: Spacing.sm,
@@ -532,21 +408,21 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   dayCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1.5,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.surfaceMuted,
+    backgroundColor: Colors.white,
   },
   dayCircleText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textMuted,
+    fontWeight: '800',
+    color: Colors.textSecondary,
   },
   dayCircleTextDone: {
-    color: Colors.bg,
+    color: Colors.white,
   },
   challengeFooter: {
     flexDirection: 'row',
@@ -557,64 +433,64 @@ const styles = StyleSheet.create({
   },
   claimBtn: {
     flex: 1,
-    borderRadius: Radii.md,
-    paddingVertical: 12,
+    borderRadius: Radii.pill,
+    paddingVertical: 13,
     alignItems: 'center',
   },
   claimBtnText: {
-    color: Colors.bg,
+    color: Colors.white,
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   deleteBtn: {
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   deleteBtnText: {
-    color: Colors.textSubtle,
+    color: Colors.textMuted,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   newChallengeBtn: {
-    backgroundColor: Colors.accentSoft,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.accent,
-    paddingVertical: 14,
+    backgroundColor: Colors.amber,
+    borderRadius: Radii.pill,
+    paddingVertical: 15,
     alignItems: 'center',
     marginBottom: Spacing.md,
+    ...Shadows.card,
   },
   newChallengeBtnText: {
-    color: Colors.accentBright,
+    color: Colors.white,
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   newChallengeCard: {
     backgroundColor: Colors.card,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
+    borderRadius: Radii.xl,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
     padding: Spacing.md,
     marginBottom: Spacing.md,
+    ...Shadows.card,
   },
   newChallengeTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 18,
+    fontWeight: '900',
     color: Colors.textPrimary,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   formLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
     color: Colors.textSubtle,
     letterSpacing: 0.8,
     marginBottom: 6,
     marginTop: Spacing.sm,
   },
   formInput: {
-    backgroundColor: Colors.surfaceMuted,
+    backgroundColor: Colors.bg,
     borderRadius: Radii.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     color: Colors.textPrimary,
     fontSize: 15,
@@ -628,23 +504,20 @@ const styles = StyleSheet.create({
   durationChip: {
     flex: 1,
     backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radii.sm,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    paddingVertical: 9,
     alignItems: 'center',
   },
   durationChipActive: {
-    backgroundColor: Colors.accentSoft,
-    borderColor: Colors.accent,
+    backgroundColor: Colors.amber,
   },
   durationChipText: {
-    color: Colors.textMuted,
-    fontWeight: '700',
+    color: Colors.textSecondary,
+    fontWeight: '800',
     fontSize: 13,
   },
   durationChipTextActive: {
-    color: Colors.accentBright,
+    color: Colors.white,
   },
   habitSelectList: {
     gap: 8,
@@ -653,22 +526,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceMuted,
+    backgroundColor: Colors.bg,
     borderRadius: Radii.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    paddingVertical: 11,
   },
   habitSelectText: {
     color: Colors.textPrimary,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   habitSelectCheck: {
     color: Colors.textSubtle,
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   formActions: {
     flexDirection: 'row',
@@ -678,24 +551,24 @@ const styles = StyleSheet.create({
   cancelFormBtn: {
     flex: 1,
     backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radii.md,
-    paddingVertical: 12,
+    borderRadius: Radii.pill,
+    paddingVertical: 13,
     alignItems: 'center',
   },
   cancelFormText: {
-    color: Colors.textMuted,
-    fontWeight: '700',
+    color: Colors.textSecondary,
+    fontWeight: '800',
   },
   createFormBtn: {
-    flex: 1,
+    flex: 2,
     backgroundColor: Colors.accent,
-    borderRadius: Radii.md,
-    paddingVertical: 12,
+    borderRadius: Radii.pill,
+    paddingVertical: 13,
     alignItems: 'center',
   },
   createFormText: {
     color: Colors.white,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   btnDisabled: {
     opacity: 0.4,
@@ -704,8 +577,8 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
   },
   pastHeading: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
     color: Colors.textSubtle,
     textTransform: 'uppercase',
     letterSpacing: 0.7,
@@ -714,21 +587,19 @@ const styles = StyleSheet.create({
   pastCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.card,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    backgroundColor: Colors.butterSoft,
+    borderRadius: Radii.lg,
     padding: Spacing.md,
     marginBottom: 8,
   },
   pastName: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
     color: Colors.textPrimary,
   },
   pastMeta: {
     fontSize: 12,
-    color: Colors.textMuted,
+    color: Colors.textSecondary,
     marginTop: 2,
   },
 });

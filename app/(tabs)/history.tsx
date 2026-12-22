@@ -1,21 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import { useStore } from '../../src/store';
-import { supabase } from '../../src/supabase';
-import { Colors, Radii, Spacing } from '../../src/theme';
+import { Colors, Radii, Shadows, Spacing } from '../../src/theme';
+import { MOOD_OPTIONS } from '../../src/types';
 import ConsistencyChart from '../../src/components/ConsistencyChart';
 import { dateKey, parseDateKey, todayKey } from '../../src/date';
 import {
@@ -25,6 +21,9 @@ import {
   computeStreakFromSet,
   countCompletedDaysInWindow,
 } from '../../src/stats';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const BAR_COLORS = ['#FF6B6B', '#F59E0B', '#10B981', '#0EA5E9', '#8B5CF6', '#EC4899', '#14B8A6'];
 
 function formatDateHeading(dateStr: string, iso?: string): string {
   const todayStr = todayKey();
@@ -41,24 +40,15 @@ function formatTime(iso: string): string {
 }
 
 export default function HistoryScreen() {
-  const router = useRouter();
-
   const habits = useStore(s => s.habits);
   const logs = useStore(s => s.logs);
-  const challenges = useStore(s => s.challenges);
-  const userName = useStore(s => s.userName);
-  const clearUserData = useStore(s => s.clearUserData);
-  const updateUserName = useStore(s => s.updateUserName);
+  const focusSessions = useStore(s => s.focusSessions);
+  const dailyReflections = useStore(s => s.dailyReflections);
   const fetchAIInsight = useStore(s => s.fetchAIInsight);
-  const clearAIInsights = useStore(s => s.clearAIInsights);
   const aiInsights = useStore(s => s.aiInsights);
   const aiLoading = useStore(s => s.aiLoading);
 
-  const [showAccountModal, setShowAccountModal] = useState(false);
-  const [editingName, setEditingName] = useState(false);
-  const [nameInput, setNameInput] = useState('');
   const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const weeklyInsight = useMemo(
     () => aiInsights.find(i => i.type === 'weekly_summary'),
@@ -69,7 +59,6 @@ export default function HistoryScreen() {
     [aiInsights],
   );
 
-  // Single O(L) pass powering stats, breakdown, and heatmap
   const logIndex = useMemo(() => buildLogIndex(logs), [logs]);
   const todayStr = todayKey();
 
@@ -77,6 +66,9 @@ export default function HistoryScreen() {
     globalCurrentStreak,
     globalBestStreak,
     sevenDayAverage,
+    totalFocusMinutes,
+    weekdayCounts,
+    bestDayLabel,
     habitBreakdown,
     sections,
   } = useMemo(() => {
@@ -100,6 +92,7 @@ export default function HistoryScreen() {
       };
     }).sort((a, b) => b.rate30 - a.rate30 || b.currentStreak - a.currentStreak);
 
+    const wCounts = [0, 0, 0, 0, 0, 0, 0];
     const completedLogs = logs
       .filter(l => l.fullyCompletedAt)
       .sort((a, b) => (b.fullyCompletedAt! > a.fullyCompletedAt! ? 1 : -1));
@@ -107,6 +100,7 @@ export default function HistoryScreen() {
     const grouped = new Map<string, (typeof completedLogs[number] & { habit: typeof habits[number] | undefined })[]>();
     for (let i = 0; i < completedLogs.length; i++) {
       const l = completedLogs[i];
+      wCounts[parseDateKey(l.date).getDay()]++;
       let bucket = grouped.get(l.date);
       if (!bucket) {
         bucket = [];
@@ -114,6 +108,15 @@ export default function HistoryScreen() {
       }
       bucket.push({ ...l, habit: habitMap.get(l.habitId) });
     }
+
+    let maxW = 0;
+    let bestIdx = 0;
+    wCounts.forEach((c, idx) => {
+      if (c > maxW) {
+        maxW = c;
+        bestIdx = idx;
+      }
+    });
 
     const sectionList = Array.from(grouped.entries()).map(([date, data]) => ({
       date,
@@ -125,10 +128,23 @@ export default function HistoryScreen() {
       globalCurrentStreak: bestCurrent,
       globalBestStreak: bestOverall,
       sevenDayAverage: computeAverageCompletion(habits, logIndex, 7, todayStr),
+      totalFocusMinutes: focusSessions.reduce((acc, s) => acc + s.minutes, 0),
+      weekdayCounts: wCounts,
+      bestDayLabel: maxW > 0 ? WEEKDAYS[bestIdx] : '—',
       habitBreakdown: breakdown,
       sections: sectionList,
     };
-  }, [habits, logs, logIndex, todayStr]);
+  }, [habits, logs, focusSessions, logIndex, todayStr]);
+
+  const maxWeekdayCount = Math.max(1, ...weekdayCounts);
+
+  const moodSummary = useMemo(() => {
+    const counts: Record<string, number> = {};
+    Object.values(dailyReflections).forEach(r => {
+      if (r.mood) counts[r.mood] = (counts[r.mood] ?? 0) + 1;
+    });
+    return MOOD_OPTIONS.map(m => ({ ...m, count: counts[m.key] ?? 0 })).filter(m => m.count > 0);
+  }, [dailyReflections]);
 
   const handleGenerateSummary = async (type: 'weekly_summary' | 'monthly_summary') => {
     setSummaryError(null);
@@ -140,197 +156,85 @@ export default function HistoryScreen() {
     }
   };
 
-  const handleEditName = () => {
-    setNameInput(userName);
-    setEditingName(true);
-  };
-
-  const handleSaveName = () => {
-    const trimmed = nameInput.trim();
-    if (!trimmed || trimmed === userName) {
-      setEditingName(false);
-      return;
-    }
-    const apply = () => {
-      updateUserName(trimmed);
-      setEditingName(false);
-    };
-    if (Platform.OS === 'web') {
-      apply();
-      return;
-    }
-    Alert.alert(
-      'Change Name',
-      `Are you sure you want to change your name to "${trimmed}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Yes, Change', onPress: apply },
-      ],
-    );
-  };
-
-  const handleExportBackup = () => {
-    const payload = JSON.stringify(
-      {
-        exportedAt: new Date().toISOString(),
-        userName,
-        habits,
-        logs,
-        challenges,
-      },
-      null,
-      2,
-    );
-
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const blob = new Blob([payload], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `habit-tracker-backup-${todayStr}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setExportNotice('Backup downloaded as JSON.');
-    } else {
-      Alert.alert(
-        'Backup Ready',
-        `${habits.length} habits, ${logs.length} logs, and ${challenges.length} challenges ready for export.`,
-      );
-    }
-  };
-
-  const handleSignOut = () => {
-    const doSignOut = async () => {
-      await supabase.auth.signOut();
-      clearUserData();
-      router.replace('/auth');
-    };
-
-    if (Platform.OS === 'web') {
-      if (window.confirm('Are you sure you want to sign out?')) {
-        doSignOut();
-      }
-    } else {
-      Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Sign Out', style: 'destructive', onPress: doSignOut },
-      ]);
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <Text style={styles.title}>History</Text>
-        <TouchableOpacity
-          style={styles.accountBtn}
-          onPress={() => {
-            setExportNotice(null);
-            setShowAccountModal(true);
-          }}
-        >
-          <Text style={styles.accountBtnText}>
-            {userName ? userName.charAt(0).toUpperCase() : '?'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <Modal
-        visible={showAccountModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => { setShowAccountModal(false); setEditingName(false); }}
-      >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => { setShowAccountModal(false); setEditingName(false); }}
-        >
-          <View style={styles.accountSheet}>
-            {editingName ? (
-              <View style={styles.nameEditRow}>
-                <TextInput
-                  style={styles.nameInput}
-                  value={nameInput}
-                  onChangeText={setNameInput}
-                  autoFocus
-                  placeholder="Your name"
-                  placeholderTextColor={Colors.textMuted}
-                  returnKeyType="done"
-                  onSubmitEditing={handleSaveName}
-                  onTouchStart={e => e.stopPropagation()}
-                />
-                <View style={styles.nameEditActions}>
-                  <TouchableOpacity
-                    style={styles.nameCancelBtn}
-                    onPress={() => setEditingName(false)}
-                  >
-                    <Text style={styles.nameCancelText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.nameSaveBtn}
-                    onPress={handleSaveName}
-                  >
-                    <Text style={styles.nameSaveText}>Save</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : (
-              <TouchableOpacity style={styles.nameRow} onPress={handleEditName} activeOpacity={0.7}>
-                <View>
-                  <Text style={styles.accountName}>{userName || 'Account'}</Text>
-                  <Text style={styles.editNameHint}>Tap to edit name</Text>
-                </View>
-                <Text style={styles.editIcon}>✏️</Text>
-              </TouchableOpacity>
-            )}
-
-            <View style={styles.sheetDivider} />
-
-            <TouchableOpacity style={styles.sheetActionBtn} onPress={handleExportBackup}>
-              <Text style={styles.sheetActionText}>⬇️ Export JSON Backup</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.sheetActionBtn}
-              onPress={() => {
-                clearAIInsights();
-                setExportNotice('Cleared cached AI insights.');
-              }}
-            >
-              <Text style={styles.sheetActionText}>🧹 Clear Cached AI Insights</Text>
-            </TouchableOpacity>
-
-            {exportNotice && <Text style={styles.exportNotice}>{exportNotice}</Text>}
-
-            <TouchableOpacity
-              style={styles.signOutBtn}
-              onPress={() => { setShowAccountModal(false); setEditingName(false); handleSignOut(); }}
-            >
-              <Text style={styles.signOutText}>Sign Out</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Overall Stats Cards */}
-        {habits.length > 0 && (
-          <View style={styles.statsSummaryRow}>
-            <View style={styles.statsSummaryCard}>
-              <Text style={styles.statsSummaryEmoji}>🔥</Text>
-              <Text style={styles.statsSummaryNumber}>{globalCurrentStreak}</Text>
-              <Text style={styles.statsSummaryLabel}>Streak</Text>
+        <Text style={styles.title}>Insights & History 📊</Text>
+        <Text style={styles.subtitle}>Celebrate every streak, focus minute, and milestone.</Text>
+
+        {/* Colorful Stats Grid */}
+        <View style={styles.statsGrid}>
+          <View style={[styles.statCard, { backgroundColor: Colors.peachSoft }]}>
+            <Text style={styles.statEmoji}>🔥</Text>
+            <Text style={[styles.statNum, { color: Colors.accentBright }]}>{globalCurrentStreak}d</Text>
+            <Text style={styles.statLabel}>Top Streak</Text>
+          </View>
+          <View style={[styles.statCard, { backgroundColor: Colors.butterSoft }]}>
+            <Text style={styles.statEmoji}>👑</Text>
+            <Text style={[styles.statNum, { color: Colors.amber }]}>{globalBestStreak}d</Text>
+            <Text style={styles.statLabel}>Best Ever</Text>
+          </View>
+          <View style={[styles.statCard, { backgroundColor: Colors.mintSoft }]}>
+            <Text style={styles.statEmoji}>📈</Text>
+            <Text style={[styles.statNum, { color: Colors.mint }]}>{sevenDayAverage}%</Text>
+            <Text style={styles.statLabel}>7-Day Avg</Text>
+          </View>
+          <View style={[styles.statCard, { backgroundColor: Colors.lavenderSoft }]}>
+            <Text style={styles.statEmoji}>⏱</Text>
+            <Text style={[styles.statNum, { color: Colors.purple }]}>{totalFocusMinutes}m</Text>
+            <Text style={styles.statLabel}>Focused</Text>
+          </View>
+        </View>
+
+        {/* Best Day of Week Chart */}
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <View>
+              <Text style={styles.sectionTitle}>Best Day of Week</Text>
+              <Text style={styles.sectionSub}>Total completed check-ins by weekday</Text>
             </View>
-            <View style={styles.statsSummaryCard}>
-              <Text style={styles.statsSummaryEmoji}>👑</Text>
-              <Text style={styles.statsSummaryNumber}>{globalBestStreak}</Text>
-              <Text style={styles.statsSummaryLabel}>Best Streak</Text>
+            <View style={styles.bestDayBadge}>
+              <Text style={styles.bestDayText}>⭐ {bestDayLabel}</Text>
             </View>
-            <View style={styles.statsSummaryCard}>
-              <Text style={styles.statsSummaryEmoji}>📈</Text>
-              <Text style={styles.statsSummaryNumber}>{sevenDayAverage}%</Text>
-              <Text style={styles.statsSummaryLabel}>7-Day Avg</Text>
+          </View>
+          <View style={styles.barChartRow}>
+            {WEEKDAYS.map((day, idx) => {
+              const count = weekdayCounts[idx];
+              const pct = Math.max(8, Math.round((count / maxWeekdayCount) * 100));
+              return (
+                <View key={day} style={styles.barCol}>
+                  <Text style={styles.barCount}>{count > 0 ? count : ''}</Text>
+                  <View style={styles.barTrack}>
+                    <View
+                      style={[
+                        styles.barColFill,
+                        {
+                          height: `${count > 0 ? pct : 6}%`,
+                          backgroundColor: count > 0 ? BAR_COLORS[idx] : Colors.surfaceMuted,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text style={styles.barDay}>{day}</Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Mood Summary */}
+        {moodSummary.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Mood Snapshot</Text>
+            <Text style={styles.sectionSub}>How you've been feeling across check-ins</Text>
+            <View style={styles.moodWrap}>
+              {moodSummary.map(m => (
+                <View key={m.key} style={[styles.moodPill, { backgroundColor: m.color + '18' }]}>
+                  <Text style={styles.moodPillText}>
+                    {m.emoji} {m.label}: <Text style={{ fontWeight: '900', color: m.color }}>{m.count}</Text>
+                  </Text>
+                </View>
+              ))}
             </View>
           </View>
         )}
@@ -342,7 +246,7 @@ export default function HistoryScreen() {
           <ConsistencyChart habits={habits} logIndex={logIndex} />
         </View>
 
-        {/* Habit Breakdown / Leaderboard */}
+        {/* Habit Breakdown */}
         {habitBreakdown.length > 0 && (
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Habit Breakdown</Text>
@@ -374,15 +278,15 @@ export default function HistoryScreen() {
           </View>
         )}
 
-        {/* AI Reflection Summaries */}
+        {/* AI Reflections */}
         {habits.length > 0 && (
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>AI Reflections</Text>
-            <Text style={styles.sectionSub}>AI-generated summaries of your progress</Text>
+            <Text style={styles.sectionTitle}>AI Reflections ✨</Text>
+            <Text style={styles.sectionSub}>Personalized summaries of your progress</Text>
 
             {summaryError && <Text style={styles.summaryError}>{summaryError}</Text>}
 
-            <View style={styles.insightBox}>
+            <View style={[styles.insightBox, { backgroundColor: Colors.lavenderSoft }]}>
               <View style={styles.insightHeader}>
                 <Text style={styles.insightLabel}>Weekly Summary</Text>
                 <TouchableOpacity
@@ -391,7 +295,7 @@ export default function HistoryScreen() {
                   disabled={aiLoading}
                 >
                   {aiLoading ? (
-                    <ActivityIndicator size="small" color={Colors.accentBright} />
+                    <ActivityIndicator size="small" color={Colors.purple} />
                   ) : (
                     <Text style={styles.insightBtnText}>
                       {weeklyInsight ? 'Refresh ↻' : 'Generate'}
@@ -399,21 +303,12 @@ export default function HistoryScreen() {
                   )}
                 </TouchableOpacity>
               </View>
-              {weeklyInsight ? (
-                <>
-                  <Text style={styles.insightBody}>{weeklyInsight.content}</Text>
-                  <Text style={styles.insightTimestamp}>
-                    Generated {new Date(weeklyInsight.generatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                  </Text>
-                </>
-              ) : (
-                <Text style={styles.insightPlaceholder}>
-                  Generate a reflection on your last 7 days.
-                </Text>
-              )}
+              <Text style={weeklyInsight ? styles.insightBody : styles.insightPlaceholder}>
+                {weeklyInsight ? weeklyInsight.content : 'Generate a reflection on your last 7 days.'}
+              </Text>
             </View>
 
-            <View style={[styles.insightBox, { marginBottom: 0 }]}>
+            <View style={[styles.insightBox, { backgroundColor: Colors.skySoft, marginBottom: 0 }]}>
               <View style={styles.insightHeader}>
                 <Text style={styles.insightLabel}>Monthly Summary</Text>
                 <TouchableOpacity
@@ -422,36 +317,27 @@ export default function HistoryScreen() {
                   disabled={aiLoading}
                 >
                   {aiLoading ? (
-                    <ActivityIndicator size="small" color={Colors.accentBright} />
+                    <ActivityIndicator size="small" color={Colors.sky} />
                   ) : (
-                    <Text style={styles.insightBtnText}>
+                    <Text style={[styles.insightBtnText, { color: Colors.sky }]}>
                       {monthlyInsight ? 'Refresh ↻' : 'Generate'}
                     </Text>
                   )}
                 </TouchableOpacity>
               </View>
-              {monthlyInsight ? (
-                <>
-                  <Text style={styles.insightBody}>{monthlyInsight.content}</Text>
-                  <Text style={styles.insightTimestamp}>
-                    Generated {new Date(monthlyInsight.generatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                  </Text>
-                </>
-              ) : (
-                <Text style={styles.insightPlaceholder}>
-                  Generate a reflection on your last 30 days.
-                </Text>
-              )}
+              <Text style={monthlyInsight ? styles.insightBody : styles.insightPlaceholder}>
+                {monthlyInsight ? monthlyInsight.content : 'Generate a reflection on your last 30 days.'}
+              </Text>
             </View>
           </View>
         )}
 
-        {/* Recent Log History */}
+        {/* Activity Log */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Activity Log</Text>
           <Text style={styles.sectionSub}>Completed check-ins grouped by day</Text>
           {sections.length === 0 ? (
-            <Text style={styles.emptyLogText}>No completed logs yet. Check off a habit to start!</Text>
+            <Text style={styles.emptyLogText}>No completed logs yet. Check off a habit to start! 🌱</Text>
           ) : (
             sections.map(section => (
               <View key={section.date} style={styles.logGroup}>
@@ -484,75 +370,126 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.bg,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  scrollContent: {
     paddingHorizontal: Spacing.md,
     paddingTop: Platform.OS === 'android' ? 16 : 8,
-    paddingBottom: Spacing.sm,
   },
   title: {
     fontSize: 28,
-    fontWeight: '800',
+    fontWeight: '900',
     color: Colors.textPrimary,
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
   },
-  accountBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.accentSoft,
-    borderWidth: 1,
-    borderColor: Colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
+  subtitle: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    fontWeight: '600',
+    marginTop: 2,
+    marginBottom: Spacing.md,
   },
-  accountBtnText: {
-    color: Colors.accentBright,
-    fontWeight: '800',
-    fontSize: 16,
-  },
-  scrollContent: {
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
-  },
-  statsSummaryRow: {
+  statsGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginBottom: Spacing.md,
   },
-  statsSummaryCard: {
-    flex: 1,
-    backgroundColor: Colors.card,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  statCard: {
+    width: '48%',
+    flexGrow: 1,
+    borderRadius: Radii.lg,
     paddingVertical: 14,
+    paddingHorizontal: 12,
     alignItems: 'center',
   },
-  statsSummaryEmoji: {
-    fontSize: 18,
+  statEmoji: {
+    fontSize: 20,
     marginBottom: 4,
   },
-  statsSummaryNumber: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.textPrimary,
+  statNum: {
+    fontSize: 24,
+    fontWeight: '900',
   },
-  statsSummaryLabel: {
+  statLabel: {
     fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSubtle,
+    fontWeight: '700',
+    color: Colors.textSecondary,
     marginTop: 2,
   },
   card: {
     backgroundColor: Colors.card,
     borderRadius: Radii.lg,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     padding: Spacing.md,
     marginBottom: Spacing.md,
+    ...Shadows.card,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  bestDayBadge: {
+    backgroundColor: Colors.butterSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  bestDayText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.amber,
+  },
+  barChartRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    height: 110,
+    marginTop: 6,
+    gap: 6,
+  },
+  barCol: {
+    flex: 1,
+    alignItems: 'center',
+    height: '100%',
+    justifyContent: 'flex-end',
+    gap: 4,
+  },
+  barCount: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.textSecondary,
+    height: 14,
+  },
+  barTrack: {
+    width: '100%',
+    height: 70,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  barColFill: {
+    width: '72%',
+    borderRadius: 6,
+  },
+  barDay: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textMuted,
+  },
+  moodWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  moodPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+  },
+  moodPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textPrimary,
   },
   sectionTitle: {
     fontSize: 16,
@@ -561,9 +498,9 @@ const styles = StyleSheet.create({
   },
   sectionSub: {
     fontSize: 12,
-    color: Colors.textSubtle,
+    color: Colors.textMuted,
     marginTop: 2,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm + 4,
   },
   breakdownRow: {
     flexDirection: 'row',
@@ -572,14 +509,14 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   breakdownIconBg: {
-    width: 38,
-    height: 38,
-    borderRadius: Radii.sm,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   breakdownIcon: {
-    fontSize: 18,
+    fontSize: 20,
   },
   breakdownInfo: {
     flex: 1,
@@ -592,17 +529,17 @@ const styles = StyleSheet.create({
   },
   breakdownName: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
     color: Colors.textPrimary,
     flex: 1,
     marginRight: 8,
   },
   breakdownRate: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   breakdownBarBg: {
-    height: 6,
+    height: 8,
     borderRadius: Radii.pill,
     backgroundColor: Colors.surfaceMuted,
     overflow: 'hidden',
@@ -614,6 +551,7 @@ const styles = StyleSheet.create({
   breakdownMeta: {
     fontSize: 11,
     color: Colors.textMuted,
+    fontWeight: '600',
   },
   summaryError: {
     color: Colors.rose,
@@ -621,10 +559,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   insightBox: {
-    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
     padding: 12,
     marginBottom: 10,
   },
@@ -632,39 +567,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   insightLabel: {
     fontSize: 13,
-    fontWeight: '700',
-    color: Colors.textSecondary,
+    fontWeight: '800',
+    color: Colors.textPrimary,
   },
   insightBtn: {
-    backgroundColor: Colors.accentSoft,
-    paddingHorizontal: 10,
+    backgroundColor: Colors.white,
+    paddingHorizontal: 11,
     paddingVertical: 4,
     borderRadius: Radii.pill,
     minWidth: 70,
     alignItems: 'center',
   },
   insightBtnText: {
-    color: Colors.accentBright,
+    color: Colors.purple,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   insightBody: {
     fontSize: 13,
-    color: Colors.textSecondary,
+    color: Colors.textPrimary,
     lineHeight: 19,
-  },
-  insightTimestamp: {
-    fontSize: 11,
-    color: Colors.textSubtle,
-    marginTop: 6,
   },
   insightPlaceholder: {
     fontSize: 13,
-    color: Colors.textSubtle,
+    color: Colors.textSecondary,
   },
   emptyLogText: {
     color: Colors.textMuted,
@@ -676,12 +606,12 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   logGroupTitle: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '800',
     color: Colors.textSubtle,
     textTransform: 'uppercase',
     letterSpacing: 0.7,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   logRow: {
     flexDirection: 'row',
@@ -696,118 +626,12 @@ const styles = StyleSheet.create({
   },
   logName: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     color: Colors.textPrimary,
   },
   logMeta: {
     fontSize: 12,
     color: Colors.textMuted,
     marginTop: 1,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: Colors.overlay,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  accountSheet: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    padding: Spacing.lg,
-    gap: 12,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  accountName: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  editNameHint: {
-    fontSize: 12,
-    color: Colors.textSubtle,
-    marginTop: 2,
-  },
-  editIcon: {
-    fontSize: 18,
-  },
-  nameEditRow: {
-    gap: 10,
-  },
-  nameInput: {
-    backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-    color: Colors.textPrimary,
-    fontSize: 16,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-  },
-  nameEditActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-  },
-  nameCancelBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.surfaceMuted,
-  },
-  nameCancelText: {
-    color: Colors.textMuted,
-    fontWeight: '600',
-  },
-  nameSaveBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: Radii.sm,
-    backgroundColor: Colors.accent,
-  },
-  nameSaveText: {
-    color: Colors.white,
-    fontWeight: '700',
-  },
-  sheetDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-  },
-  sheetActionBtn: {
-    backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
-  sheetActionText: {
-    color: Colors.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  exportNotice: {
-    color: Colors.accentBright,
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  signOutBtn: {
-    backgroundColor: Colors.dangerSoft,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Colors.rose,
-    paddingVertical: 12,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  signOutText: {
-    color: Colors.rose,
-    fontSize: 14,
-    fontWeight: '700',
   },
 });

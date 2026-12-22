@@ -14,12 +14,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../src/store';
 import { Colors, HabitColors, Radii, Spacing } from '../src/theme';
+import { HABIT_CATEGORIES, HabitCategory } from '../src/types';
 import { requestNotificationPermissions, scheduleHabitReminders } from '../src/notifications';
 import * as Haptics from 'expo-haptics';
 
-const ICONS = ['🏃', '💧', '📖', '🧘', '💪', '🥗', '😴', '🚴', '✍️', '🎯',
-               '🧠', '🎨', '🎵', '🌿', '☀️', '🏊', '🧹', '💊', '📵', '🙏',
-               '🚶', '🍎', '💻', '💸', '🔋'];
+const ICONS = [
+  '🏃', '💧', '📖', '🧘', '💪', '🥗', '😴', '🚴', '✍️', '🎯',
+  '🧠', '🎨', '🎵', '🌿', '☀️', '🏊', '🧹', '💊', '📵', '🙏',
+  '🚶', '🍎', '💻', '💸', '🔋',
+];
 
 function formatHour(h: number): string {
   const period = h >= 12 ? 'PM' : 'AM';
@@ -30,23 +33,22 @@ function formatHour(h: number): string {
 export default function HabitModal() {
   const router = useRouter();
   const { editId } = useLocalSearchParams<{ editId?: string }>();
-  const { addHabit, editHabit, habits } = useStore();
+  const { addHabit, editHabit, habits, habitCategories, setHabitCategory } = useStore();
 
   const existing = editId ? habits.find(h => h.id === editId) : undefined;
 
   const [name, setName] = useState(existing?.name ?? '');
   const [icon, setIcon] = useState(existing?.icon ?? '🏃');
   const [color, setColor] = useState(existing?.color ?? HabitColors[0]);
+  const [category, setCategory] = useState<HabitCategory>(
+    existing ? (habitCategories[existing.id] ?? 'wellness') : 'wellness',
+  );
   const [type, setType] = useState<'daily' | 'volume'>(existing?.type ?? 'daily');
   const [targetCount, setTargetCount] = useState(existing?.targetCount ?? 3);
-  const [reminderEnabled, setReminderEnabled] = useState(
-    existing?.reminderHour !== undefined
-  );
+  const [reminderEnabled, setReminderEnabled] = useState(existing?.reminderHour !== undefined);
   const [reminderHour, setReminderHour] = useState(existing?.reminderHour ?? 9);
   const [reminderMinute, setReminderMinute] = useState(existing?.reminderMinute ?? 0);
-  const [reminderConfirmed, setReminderConfirmed] = useState(
-    existing?.reminderHour !== undefined
-  );
+  const [reminderConfirmed, setReminderConfirmed] = useState(existing?.reminderHour !== undefined);
 
   const handleSave = async () => {
     if (!name.trim()) return;
@@ -62,20 +64,23 @@ export default function HabitModal() {
     };
     if (existing) {
       editHabit(existing.id, data);
+      setHabitCategory(existing.id, category);
     } else {
+      const beforeIds = new Set(useStore.getState().habits.map(h => h.id));
       addHabit(data);
+      const created = useStore.getState().habits.find(h => !beforeIds.has(h.id));
+      if (created) setHabitCategory(created.id, category);
     }
 
-    // Reschedule notifications with updated habits
     try {
       const granted = await requestNotificationPermissions();
       if (granted) {
         const updatedHabits = existing
-          ? habits.map(h => h.id === existing.id ? { ...h, ...data } : h)
+          ? habits.map(h => (h.id === existing.id ? { ...h, ...data } : h))
           : [...habits, { id: 'new', createdAt: new Date().toISOString(), ...data }];
         await scheduleHabitReminders(updatedHabits);
       }
-    } catch {/* notifications optional */}
+    } catch { /* notifications optional */ }
 
     router.back();
   };
@@ -94,7 +99,7 @@ export default function HabitModal() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.titleRow}>
-            <Text style={styles.title}>{existing ? 'Edit Habit' : 'New Habit'}</Text>
+            <Text style={styles.title}>{existing ? 'Edit Habit ✏️' : 'New Habit 🌱'}</Text>
             <TouchableOpacity onPress={() => router.back()}>
               <Text style={styles.cancelText}>Cancel</Text>
             </TouchableOpacity>
@@ -103,12 +108,33 @@ export default function HabitModal() {
           <Text style={styles.label}>Name</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g. Morning Run"
-            placeholderTextColor={Colors.textMuted}
+            placeholder="e.g. Morning Stretch"
+            placeholderTextColor={Colors.textSubtle}
             value={name}
             onChangeText={setName}
             autoFocus
           />
+
+          <Text style={styles.label}>Category</Text>
+          <View style={styles.catGrid}>
+            {HABIT_CATEGORIES.map(c => {
+              const active = category === c.key;
+              return (
+                <TouchableOpacity
+                  key={c.key}
+                  onPress={() => setCategory(c.key)}
+                  style={[
+                    styles.catChip,
+                    active && { backgroundColor: c.color, borderColor: c.color },
+                  ]}
+                >
+                  <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                    {c.emoji} {c.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <Text style={styles.label}>Icon</Text>
           <View style={styles.iconGrid}>
@@ -116,7 +142,7 @@ export default function HabitModal() {
               <TouchableOpacity
                 key={ic}
                 onPress={() => setIcon(ic)}
-                style={[styles.iconCell, icon === ic && { backgroundColor: color + '33', borderColor: color }]}
+                style={[styles.iconCell, icon === ic && { backgroundColor: color + '28', borderColor: color }]}
               >
                 <Text style={styles.iconEmoji}>{ic}</Text>
               </TouchableOpacity>
@@ -170,19 +196,18 @@ export default function HabitModal() {
             </View>
           )}
 
-          {/* Reminder */}
           <Text style={styles.label}>Daily Reminder</Text>
           <View style={styles.reminderCard}>
             <View style={styles.reminderToggleRow}>
               <Text style={styles.reminderToggleLabel}>Enable reminder</Text>
               <Switch
                 value={reminderEnabled}
-                onValueChange={(val) => {
+                onValueChange={val => {
                   setReminderEnabled(val);
                   if (!val) setReminderConfirmed(false);
                 }}
                 trackColor={{ false: Colors.border, true: color }}
-                thumbColor={reminderEnabled ? '#FFFFFF' : Colors.textMuted}
+                thumbColor="#FFFFFF"
               />
             </View>
 
@@ -240,20 +265,21 @@ export default function HabitModal() {
                   style={[
                     styles.confirmBtn,
                     {
-                      backgroundColor: reminderConfirmed ? Colors.accent + '20' : color,
-                      borderColor: reminderConfirmed ? Colors.accent : color,
-                    }
+                      backgroundColor: reminderConfirmed ? Colors.mintSoft : color,
+                      borderColor: reminderConfirmed ? Colors.mint : color,
+                    },
                   ]}
                   onPress={() => {
                     setReminderConfirmed(true);
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   }}
-                  activeOpacity={0.8}
                 >
-                  <Text style={[
-                    styles.confirmBtnText,
-                    { color: reminderConfirmed ? Colors.accent : '#FFFFFF' }
-                  ]}>
+                  <Text
+                    style={[
+                      styles.confirmBtnText,
+                      { color: reminderConfirmed ? Colors.mint : Colors.white },
+                    ]}
+                  >
                     {reminderConfirmed ? '✓ Reminder Time Confirmed' : 'Confirm Reminder Time'}
                   </Text>
                 </TouchableOpacity>
@@ -268,7 +294,7 @@ export default function HabitModal() {
             disabled={!name.trim()}
           >
             <Text style={styles.saveBtnText}>
-              {existing ? 'Save Changes' : 'Add Habit'}
+              {existing ? 'Save Changes ✨' : 'Add Habit 🚀'}
             </Text>
           </TouchableOpacity>
 
@@ -282,13 +308,13 @@ export default function HabitModal() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Colors.card,
+    backgroundColor: Colors.bg,
   },
   handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.border,
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: Colors.borderStrong,
     alignSelf: 'center',
     marginTop: 12,
     marginBottom: 8,
@@ -300,35 +326,58 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.sm,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '700',
+    fontSize: 24,
+    fontWeight: '900',
     color: Colors.textPrimary,
   },
   cancelText: {
-    fontSize: 16,
+    fontSize: 15,
+    fontWeight: '700',
     color: Colors.textMuted,
   },
   label: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textMuted,
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.textSubtle,
     letterSpacing: 0.8,
     marginBottom: 8,
     marginTop: Spacing.md,
     textTransform: 'uppercase',
   },
   input: {
-    backgroundColor: Colors.bg,
+    backgroundColor: Colors.card,
     borderRadius: Radii.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     color: Colors.textPrimary,
     fontSize: 16,
+    fontWeight: '600',
     paddingHorizontal: Spacing.md,
     paddingVertical: 14,
+  },
+  catGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  catChip: {
+    backgroundColor: Colors.card,
+    borderRadius: Radii.pill,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  catChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  catChipTextActive: {
+    color: Colors.white,
   },
   iconGrid: {
     flexDirection: 'row',
@@ -336,14 +385,14 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconCell: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
+    width: 46,
+    height: 46,
+    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.bg,
+    backgroundColor: Colors.card,
   },
   iconEmoji: {
     fontSize: 22,
@@ -353,36 +402,38 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   colorSwatch: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
   },
   colorSwatchSelected: {
-    borderWidth: 3,
+    borderWidth: 3.5,
     borderColor: Colors.textPrimary,
   },
   typeToggle: {
     flexDirection: 'row',
-    backgroundColor: Colors.bg,
-    borderRadius: Radii.md,
-    borderWidth: 1,
+    backgroundColor: Colors.card,
+    borderRadius: Radii.pill,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     overflow: 'hidden',
+    padding: 3,
   },
   typeBtn: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 11,
+    borderRadius: Radii.pill,
     alignItems: 'center',
   },
   typeBtnText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '800',
   },
   typeBtnTextActive: {
     color: '#FFFFFF',
   },
   typeBtnTextInactive: {
-    color: Colors.textPrimary,
+    color: Colors.textSecondary,
   },
   counterRow: {
     flexDirection: 'row',
@@ -392,6 +443,7 @@ const styles = StyleSheet.create({
   },
   counterLabel: {
     fontSize: 15,
+    fontWeight: '700',
     color: Colors.textPrimary,
   },
   counter: {
@@ -400,11 +452,11 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   counterBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: Colors.bg,
-    borderWidth: 1,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: Colors.card,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
@@ -412,19 +464,19 @@ const styles = StyleSheet.create({
   counterBtnText: {
     fontSize: 20,
     color: Colors.textPrimary,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   counterValue: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: '900',
     color: Colors.textPrimary,
     minWidth: 32,
     textAlign: 'center',
   },
   reminderCard: {
-    backgroundColor: Colors.bg,
+    backgroundColor: Colors.card,
     borderRadius: Radii.lg,
-    borderWidth: 1.2,
+    borderWidth: 1.5,
     borderColor: Colors.border,
     overflow: 'hidden',
   },
@@ -437,7 +489,7 @@ const styles = StyleSheet.create({
   reminderToggleLabel: {
     fontSize: 15,
     color: Colors.textPrimary,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   timePickerSection: {
     borderTopWidth: 1,
@@ -445,7 +497,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.md,
     paddingTop: Spacing.sm,
-    backgroundColor: Colors.bg,
     alignItems: 'center',
   },
   timePicker: {
@@ -458,15 +509,14 @@ const styles = StyleSheet.create({
   confirmBtn: {
     width: '100%',
     paddingVertical: 12,
-    borderRadius: Radii.md,
+    borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: 1.5,
   },
   confirmBtnText: {
     fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    fontWeight: '800',
   },
   timeUnit: {
     alignItems: 'center',
@@ -477,38 +527,36 @@ const styles = StyleSheet.create({
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.card,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceMuted,
+    borderRadius: 10,
   },
   timeBtnText: {
     color: Colors.textPrimary,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   timeValue: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: '900',
     color: Colors.textPrimary,
     minWidth: 68,
     textAlign: 'center',
   },
   timeColon: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: '900',
     color: Colors.textPrimary,
     paddingTop: 4,
   },
   saveBtn: {
-    borderRadius: Radii.md,
+    borderRadius: Radii.pill,
     paddingVertical: 16,
     alignItems: 'center',
-    marginTop: 32,
+    marginTop: 28,
   },
   saveBtnText: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '900',
     color: '#FFFFFF',
   },
 });

@@ -1,18 +1,20 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Colors } from '../theme';
+import { Colors, Radii } from '../theme';
 import { Habit } from '../types';
+import { LogIndex, computeConsistencyFromSet } from '../stats';
 
 const WEEKS = 4;
-const DOT_SIZE = 12;
-const DOT_GAP = 5;
+const TOTAL_DAYS = WEEKS * 7;
+const DOT_SIZE = 8;
+const DOT_GAP = 3;
 
 interface Props {
   habits: Habit[];
-  getConsistencyData: (habitId: string, weeks: number) => boolean[];
+  logIndex: LogIndex;
 }
 
-export default function ConsistencyChart({ habits, getConsistencyData }: Props) {
+function ConsistencyChart({ habits, logIndex }: Props) {
   if (habits.length === 0) {
     return (
       <View style={styles.empty}>
@@ -24,19 +26,32 @@ export default function ConsistencyChart({ habits, getConsistencyData }: Props) 
   return (
     <View>
       {habits.map(habit => {
-        const data = getConsistencyData(habit.id, WEEKS);
+        const completedDates = logIndex.completedByHabit.get(habit.id);
+        const data = computeConsistencyFromSet(completedDates, WEEKS);
+        let doneCount = 0;
+        for (let i = 0; i < data.length; i++) {
+          if (data[i]) doneCount++;
+        }
+        const pct = Math.round((doneCount / TOTAL_DAYS) * 100);
+
         return (
           <View key={habit.id} style={styles.row}>
-            <Text style={styles.habitLabel} numberOfLines={1}>
-              {habit.icon} {habit.name}
-            </Text>
+            <View style={styles.labelCol}>
+              <Text style={styles.habitLabel} numberOfLines={1}>
+                {habit.icon} {habit.name}
+              </Text>
+              <Text style={[styles.pctText, { color: pct >= 70 ? habit.color : Colors.textSubtle }]}>
+                {pct}%
+              </Text>
+            </View>
             <View style={styles.circlesRow}>
               {data.map((done, i) => (
                 <View
                   key={i}
                   style={[
                     styles.circle,
-                    { backgroundColor: done ? habit.color : Colors.border }
+                    { backgroundColor: done ? habit.color : Colors.surfaceMuted },
+                    !done && styles.circleEmpty,
                   ]}
                 />
               ))}
@@ -45,48 +60,60 @@ export default function ConsistencyChart({ habits, getConsistencyData }: Props) 
         );
       })}
       <View style={styles.dayLabels}>
-        {['4w', '3w', '2w', '1w'].map((l, i) => (
-          <Text key={i} style={styles.dayLabel}>{l}</Text>
-        ))}
+        <Text style={styles.dayLabel}>4 weeks ago</Text>
+        <Text style={styles.dayLabel}>Today</Text>
       </View>
     </View>
   );
 }
 
+export default React.memo(ConsistencyChart);
+
 const styles = StyleSheet.create({
   row: {
+    marginBottom: 12,
+    gap: 6,
+  },
+  labelCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10,
+    justifyContent: 'space-between',
   },
   habitLabel: {
-    width: 110,
-    fontSize: 12,
-    color: Colors.textMuted,
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textSecondary,
     marginRight: 8,
+  },
+  pctText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   circlesRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: DOT_GAP,
-    flex: 1,
-    overflow: 'hidden',
   },
   circle: {
-    width: DOT_SIZE,
-    height: DOT_SIZE,
-    borderRadius: DOT_SIZE / 2,
+    flex: 1,
+    height: DOT_SIZE + 4,
+    borderRadius: Radii.xs / 2,
+  },
+  circleEmpty: {
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
   dayLabels: {
     flexDirection: 'row',
-    marginLeft: 118,
+    justifyContent: 'space-between',
     marginTop: 4,
   },
   dayLabel: {
-    width: DOT_SIZE + DOT_GAP,
-    fontSize: 9,
-    color: Colors.border,
-    textAlign: 'center',
+    fontSize: 10,
+    color: Colors.textSubtle,
+    fontWeight: '600',
   },
   empty: {
     padding: 20,

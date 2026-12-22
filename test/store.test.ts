@@ -10,6 +10,7 @@ jest.mock('../src/sync', () => ({
   pushProfile: jest.fn().mockResolvedValue(undefined),
   deleteHabitRemote: jest.fn().mockResolvedValue(undefined),
   deleteHabitLog: jest.fn().mockResolvedValue(undefined),
+  deleteChallengeRemote: jest.fn().mockResolvedValue(undefined),
   pushAll: jest.fn().mockResolvedValue(undefined),
   pullAll: jest.fn(),
   pullAIInsights: jest.fn(),
@@ -657,4 +658,73 @@ describe('passwordRecovery', () => {
     useStore.getState().setPasswordRecovery(false);
     expect(useStore.getState().passwordRecovery).toBe(false);
   });
+
+  test('clearUserData resets passwordRecovery to false', () => {
+    useStore.getState().setPasswordRecovery(true);
+    useStore.getState().clearUserData();
+    expect(useStore.getState().passwordRecovery).toBe(false);
+  });
 });
+
+// ── challenge/habit consistency & new actions ────────────────────
+
+describe('challenge consistency and new actions', () => {
+  test('deleteHabit removes deleted habitId from linked challenges', () => {
+    useStore.getState().addHabit(baseHabit);
+    useStore.getState().addHabit({ ...baseHabit, name: 'Read' });
+    const [h1, h2] = useStore.getState().habits;
+    useStore.getState().addChallenge('Combo', [h1.id, h2.id], 7);
+    useStore.getState().deleteHabit(h1.id);
+    expect(useStore.getState().challenges[0].habitIds).toEqual([h2.id]);
+  });
+
+  test('unlogHabit removes today from challenge completedDays when no other linked habit is completed', () => {
+    useStore.getState().completeOnboarding('Alex', baseHabit);
+    const habitId = useStore.getState().habits[0].id;
+    useStore.getState().logHabit(habitId);
+    expect(useStore.getState().challenges[0].completedDays).toEqual([today()]);
+
+    useStore.getState().unlogHabit(habitId);
+    expect(useStore.getState().challenges[0].completedDays).toEqual([]);
+  });
+
+  test('unlogHabit keeps today in challenge completedDays when another linked habit is still completed', () => {
+    useStore.getState().addHabit(baseHabit);
+    useStore.getState().addHabit({ ...baseHabit, name: 'Read' });
+    const [h1, h2] = useStore.getState().habits;
+    useStore.getState().addChallenge('Combo', [h1.id, h2.id], 7);
+    useStore.getState().logHabit(h1.id);
+    useStore.getState().logHabit(h2.id);
+    useStore.getState().unlogHabit(h1.id);
+    expect(useStore.getState().challenges[0].completedDays).toEqual([today()]);
+  });
+
+  test('logHabitForDate and unlogHabitForDate support backfilling past days', () => {
+    useStore.getState().addHabit(baseHabit);
+    const habitId = useStore.getState().habits[0].id;
+    const yesterday = daysAgo(1);
+    expect(useStore.getState().logHabitForDate(habitId, yesterday)).toBe('completed');
+    expect(useStore.getState().logs.some(l => l.habitId === habitId && l.date === yesterday)).toBe(true);
+
+    useStore.getState().unlogHabitForDate(habitId, yesterday);
+    expect(useStore.getState().logs.some(l => l.habitId === habitId && l.date === yesterday)).toBe(false);
+  });
+
+  test('deleteChallenge removes challenge and syncs remote when signed in', () => {
+    useStore.setState({ userId: 'user-1' });
+    useStore.getState().addChallenge('Sprint', ['h1'], 7);
+    const id = useStore.getState().challenges[0].id;
+    useStore.getState().deleteChallenge(id);
+    expect(useStore.getState().challenges).toHaveLength(0);
+    expect(mockedSync.deleteChallengeRemote).toHaveBeenCalledWith(id);
+  });
+
+  test('clearAIInsights empties cached insights', () => {
+    useStore.setState({
+      aiInsights: [{ id: '1', type: 'nudge', content: 'hi', generatedAt: today() }],
+    });
+    useStore.getState().clearAIInsights();
+    expect(useStore.getState().aiInsights).toEqual([]);
+  });
+});
+

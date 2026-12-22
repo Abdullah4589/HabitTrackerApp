@@ -36,14 +36,19 @@ export async function pushHabit(userId: string, habit: Habit) {
 }
 
 export async function pushHabitLog(userId: string, log: HabitLog) {
-  const { error } = await supabase.from('habit_logs').upsert({
-    id: log.id,
-    habit_id: log.habitId,
-    user_id: userId,
-    date: log.date,
-    completed_count: log.completedCount,
-    fully_completed_at: log.fullyCompletedAt ?? null,
-  });
+  // Resolve conflicts on (habit_id, date) to match the table's unique constraint
+  // so logs recorded from two devices with different client IDs merge cleanly.
+  const { error } = await supabase.from('habit_logs').upsert(
+    {
+      id: log.id,
+      habit_id: log.habitId,
+      user_id: userId,
+      date: log.date,
+      completed_count: log.completedCount,
+      fully_completed_at: log.fullyCompletedAt ?? null,
+    },
+    { onConflict: 'habit_id,date' },
+  );
   check('pushHabitLog', error);
 }
 
@@ -69,6 +74,11 @@ export async function deleteHabitRemote(habitId: string) {
 export async function deleteHabitLog(logId: string) {
   const { error } = await supabase.from('habit_logs').delete().eq('id', logId);
   check('deleteHabitLog', error);
+}
+
+export async function deleteChallengeRemote(challengeId: string) {
+  const { error } = await supabase.from('challenges').delete().eq('id', challengeId);
+  check('deleteChallengeRemote', error);
 }
 
 // ── Bulk push (first sign-in with existing local data) ────────
@@ -117,8 +127,16 @@ export async function pullAll(userId: string) {
     supabase.from('habits').select('*').eq('user_id', userId),
     supabase.from('habit_logs').select('*').eq('user_id', userId),
     supabase.from('challenges').select('*').eq('user_id', userId),
-    supabase.from('profiles').select('*').eq('id', userId).single(),
+    supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
   ]);
+
+  // Never swallow errors here: returning empty arrays or a null profile on a
+  // network/RLS failure would cause hydrateFromRemote to wipe local state or
+  // falsely treat a returning user as a pre-trigger account.
+  check('pullAll:habits', habitsRes.error);
+  check('pullAll:logs', logsRes.error);
+  check('pullAll:challenges', challengesRes.error);
+  check('pullAll:profile', profileRes.error);
 
   const habits: Habit[] = (habitsRes.data ?? []).map(row => ({
     id: row.id,

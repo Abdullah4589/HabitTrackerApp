@@ -1,9 +1,13 @@
 import { Tabs } from 'expo-router';
-import { Text, StyleSheet } from 'react-native';
-import { Colors } from '../../src/theme';
+import { Text, View, StyleSheet } from 'react-native';
+import { Colors, Radii } from '../../src/theme';
 
 function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
-  return <Text style={[styles.icon, { opacity: focused ? 1 : 0.5 }]}>{emoji}</Text>;
+  return (
+    <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
+      <Text style={[styles.icon, { opacity: focused ? 1 : 0.55 }]}>{emoji}</Text>
+    </View>
+  );
 }
 
 export default function TabLayout() {
@@ -12,8 +16,8 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: styles.tabBar,
-        tabBarActiveTintColor: Colors.accent,
-        tabBarInactiveTintColor: Colors.textMuted,
+        tabBarActiveTintColor: Colors.accentBright,
+        tabBarInactiveTintColor: Colors.textSubtle,
         tabBarLabelStyle: styles.label,
       }}
     >
@@ -44,18 +48,26 @@ export default function TabLayout() {
 
 const styles = StyleSheet.create({
   tabBar: {
-    backgroundColor: Colors.card,
+    backgroundColor: Colors.surfaceMuted,
     borderTopColor: Colors.border,
     borderTopWidth: 1,
-    paddingTop: 4,
-    height: 60,
+    paddingTop: 6,
+    height: 66,
+  },
+  iconWrap: {
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  iconWrapActive: {
+    backgroundColor: Colors.accentSoft,
   },
   icon: {
-    fontSize: 20,
+    fontSize: 18,
   },
   label: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     marginBottom: 4,
   },
 });

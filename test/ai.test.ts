@@ -129,11 +129,30 @@ describe('buildHabitStats', () => {
     expect(stats[0].completedLast7).toBe(1);
   });
 
-  test('a completion exactly 7 days ago is still included in the 7-day window (inclusive boundary)', () => {
+  test('a completion 6 days ago is included in the exact 7-day window, and 7 days ago is excluded', () => {
     const habit = makeHabit();
-    const logs = [completedLog('h1', daysAgo(7))];
+    const within = buildHabitStats([habit], [completedLog('h1', daysAgo(6))]);
+    expect(within.stats[0].completedLast7).toBe(1);
+
+    const outside = buildHabitStats([habit], [completedLog('h1', daysAgo(7))]);
+    expect(outside.stats[0].completedLast7).toBe(0);
+    expect(outside.stats[0].completedLast30).toBe(1);
+  });
+
+  test('completing every day in the last 10 days caps completedLast7 at 7 (100%, never 114%)', () => {
+    const habit = makeHabit();
+    const logs = Array.from({ length: 10 }, (_, i) => completedLog('h1', daysAgo(i)));
     const { stats } = buildHabitStats([habit], logs);
-    expect(stats[0].completedLast7).toBe(1);
+    expect(stats[0].completedLast7).toBe(7);
+    expect(stats[0].last7Days).toBe(100);
+  });
+
+  test('future-dated logs are excluded from the trailing 7-day and 30-day windows', () => {
+    const habit = makeHabit();
+    const future = daysAgo(-2);
+    const { stats } = buildHabitStats([habit], [completedLog('h1', future)]);
+    expect(stats[0].completedLast7).toBe(0);
+    expect(stats[0].completedLast30).toBe(0);
   });
 
   test('a completion 8 days ago falls outside the 7-day window', () => {

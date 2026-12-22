@@ -2,34 +2,41 @@ import { createAudioPlayer } from 'expo-audio';
 
 const asset = () => require('../assets/sounds/chime.mp3');
 
-let chimePlayer: ReturnType<typeof createAudioPlayer> | null = null;
+type AudioPlayerInstance = ReturnType<typeof createAudioPlayer>;
+
+// Pool players to avoid leaking native audio instances on repeated celebrations.
+const playerPool: AudioPlayerInstance[] = [];
+
+function getPlayer(slot: number): AudioPlayerInstance {
+  let player = playerPool[slot];
+  if (!player) {
+    player = createAudioPlayer(asset());
+    playerPool[slot] = player;
+  }
+  return player;
+}
+
+function playSlot(slot: number): void {
+  try {
+    const player = getPlayer(slot);
+    player.seekTo(0);
+    player.play();
+  } catch {}
+}
 
 export async function playChime(): Promise<void> {
-  try {
-    if (!chimePlayer) chimePlayer = createAudioPlayer(asset());
-    chimePlayer.seekTo(0);
-    chimePlayer.play();
-  } catch {}
+  playSlot(0);
 }
 
 // Double chime — all daily habits done
 export async function playAllDoneSound(): Promise<void> {
-  try {
-    const p1 = createAudioPlayer(asset());
-    const p2 = createAudioPlayer(asset());
-    p1.play();
-    setTimeout(() => p2.play(), 280);
-  } catch {}
+  playSlot(0);
+  setTimeout(() => playSlot(1), 280);
 }
 
 // Triple ascending chime — challenge complete
 export async function playChallengeSound(): Promise<void> {
-  try {
-    const p1 = createAudioPlayer(asset());
-    const p2 = createAudioPlayer(asset());
-    const p3 = createAudioPlayer(asset());
-    p1.play();
-    setTimeout(() => p2.play(), 220);
-    setTimeout(() => p3.play(), 440);
-  } catch {}
+  playSlot(0);
+  setTimeout(() => playSlot(1), 220);
+  setTimeout(() => playSlot(2), 440);
 }

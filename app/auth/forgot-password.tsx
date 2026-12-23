@@ -10,11 +10,14 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../src/supabase';
-import { Colors, Radii, Spacing } from '../../src/theme';
+import { Radii, Shadows, Spacing } from '../../src/theme';
+import { useTheme } from '../../src/useTheme';
 
 export default function ForgotPassword() {
   const router = useRouter();
+  const { colors } = useTheme();
   const [email, setEmail] = useState('');
+  const [focused, setFocused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
@@ -25,7 +28,7 @@ export default function ForgotPassword() {
     setError('');
     const { error: err } = await supabase.auth.resetPasswordForEmail(
       email.trim().toLowerCase(),
-      { redirectTo: 'habittrackerapp://auth/reset-password' }
+      { redirectTo: 'habittrackerapp://auth/reset-password' },
     );
     setLoading(false);
     if (err) {
@@ -36,51 +39,81 @@ export default function ForgotPassword() {
   };
 
   return (
-    <View style={styles.safe}>
+    <View style={[styles.safe, { backgroundColor: colors.bg }]}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <Text style={styles.backText}>← Back</Text>
+          <Text style={[styles.backText, { color: colors.accent }]}>← Back</Text>
         </TouchableOpacity>
 
-        <Text style={styles.title}>Forgot password?</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>Forgot password?</Text>
 
         {sent ? (
-          <View style={styles.successBox}>
-            <Text style={styles.successIcon}>📬</Text>
-            <Text style={styles.successTitle}>Check your email</Text>
-            <Text style={styles.successBody}>
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.successTitle, { color: colors.textPrimary }]}>Check your email</Text>
+            <Text style={[styles.successBody, { color: colors.textMuted }]}>
               We sent a reset link to{'\n'}
-              <Text style={styles.emailText}>{email.trim().toLowerCase()}</Text>
-              {'\n\n'}Open the email on your phone and tap the link — it will bring you back here to set a new password.
+              <Text style={[styles.emailText, { color: colors.textPrimary }]}>
+                {email.trim().toLowerCase()}
+              </Text>
+              {'\n\n'}Open the email on your device and tap the link to set a new password.
             </Text>
-            <TouchableOpacity style={styles.btn} onPress={() => router.replace('/auth')} activeOpacity={0.85}>
-              <Text style={styles.btnText}>Back to Sign In</Text>
+            <TouchableOpacity
+              style={[styles.btn, { backgroundColor: colors.accent }]}
+              onPress={() => router.replace('/auth')}
+              activeOpacity={0.85}
+            >
+              <Text style={[styles.btnText, { color: colors.textOnAccent }]}>Back to Sign In</Text>
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.form}>
-            <Text style={styles.subtitle}>Enter your email and we'll send you a link to reset your password.</Text>
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="you@example.com"
-              placeholderTextColor={Colors.textMuted}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="done"
-              onSubmitEditing={handleSend}
-            />
-            {!!error && <Text style={styles.error}>{error}</Text>}
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+              Enter your email and we'll send you a link to reset your password.
+            </Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.textSecondary }]}>Email</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.cardElevated,
+                    borderColor: focused ? colors.accent : colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+                placeholder="you@example.com"
+                placeholderTextColor={colors.textSubtle}
+                value={email}
+                onChangeText={setEmail}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="done"
+                onSubmitEditing={handleSend}
+              />
+            </View>
+            {!!error && (
+              <View style={[styles.errorBox, { backgroundColor: colors.dangerSoft }]}>
+                <Text style={[styles.error, { color: colors.rose }]}>{error}</Text>
+              </View>
+            )}
             <TouchableOpacity
-              style={[styles.btn, (!email.trim() || loading) && styles.btnDisabled]}
+              style={[
+                styles.btn,
+                { backgroundColor: colors.accent },
+                (!email.trim() || loading) && styles.btnDisabled,
+              ]}
               onPress={handleSend}
               disabled={!email.trim() || loading}
               activeOpacity={0.85}
             >
-              {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Send Reset Link</Text>}
+              {loading ? (
+                <ActivityIndicator color={colors.textOnAccent} />
+              ) : (
+                <Text style={[styles.btnText, { color: colors.textOnAccent }]}>Send Reset Link</Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
@@ -90,100 +123,77 @@ export default function ForgotPassword() {
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: Colors.bg,
-  },
+  safe: { flex: 1 },
   container: {
     flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: Spacing.lg,
-    paddingTop: 60,
-    paddingBottom: Spacing.xl,
+    paddingVertical: Spacing.xl,
+    maxWidth: 400,
+    width: '100%',
+    alignSelf: 'center',
   },
-  backBtn: {
-    marginBottom: Spacing.xl,
-  },
-  backText: {
-    color: Colors.accent,
-    fontSize: 15,
-    fontWeight: '600',
-  },
+  backBtn: { marginBottom: Spacing.lg },
+  backText: { fontSize: 14, fontWeight: '600' },
   title: {
     fontSize: 28,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-    letterSpacing: -0.5,
-    marginBottom: Spacing.sm,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    marginBottom: Spacing.md,
+  },
+  card: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 20,
+    gap: 14,
+    ...Shadows.card,
   },
   subtitle: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    lineHeight: 22,
-    marginBottom: Spacing.lg,
+    fontSize: 14.5,
+    lineHeight: 21,
   },
-  form: {
-    gap: 8,
+  fieldGroup: {
+    gap: 6,
   },
   label: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    color: Colors.textMuted,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    marginBottom: 4,
   },
   input: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.md,
+    borderRadius: Radii.sm,
     borderWidth: 1,
-    borderColor: Colors.border,
-    color: Colors.textPrimary,
-    fontSize: 16,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 14,
-    marginBottom: 8,
+    fontSize: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  errorBox: {
+    borderRadius: Radii.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   error: {
-    color: Colors.rose,
     fontSize: 13,
-    textAlign: 'center',
+    fontWeight: '500',
   },
   btn: {
-    backgroundColor: Colors.accent,
     borderRadius: Radii.md,
-    paddingVertical: 16,
+    paddingVertical: 14,
     alignItems: 'center',
-    marginTop: Spacing.sm,
+    marginTop: 2,
+    ...Shadows.soft,
   },
-  btnDisabled: {
-    opacity: 0.4,
-  },
+  btnDisabled: { opacity: 0.45 },
   btnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  successBox: {
-    alignItems: 'center',
-    paddingTop: Spacing.xl,
-    gap: 12,
-  },
-  successIcon: {
-    fontSize: 56,
-  },
-  successTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  successBody: {
     fontSize: 15,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    lineHeight: 22,
-  },
-  emailText: {
-    color: Colors.textPrimary,
     fontWeight: '600',
   },
+  successTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  successBody: {
+    fontSize: 14.5,
+    lineHeight: 22,
+  },
+  emailText: { fontWeight: '600' },
 });

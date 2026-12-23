@@ -14,8 +14,16 @@ import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useStore } from '../../src/store';
 import { supabase } from '../../src/supabase';
-import { Colors, Radii, Shadows, Spacing } from '../../src/theme';
+import { Radii, Spacing } from '../../src/theme';
+import { useTheme } from '../../src/useTheme';
 import { todayKey } from '../../src/date';
+import {
+  BellIcon,
+  DownloadIcon,
+  LogOutIcon,
+  SnowflakeIcon,
+} from '../../src/components/Icons';
+import ThemeSwitcher from '../../src/components/ThemeSwitcher';
 
 function formatReminder(hour?: number, minute?: number): string {
   if (hour === undefined) return 'Off';
@@ -26,6 +34,7 @@ function formatReminder(hour?: number, minute?: number): string {
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const userName = useStore(s => s.userName);
   const habits = useStore(s => s.habits);
   const logs = useStore(s => s.logs);
@@ -65,7 +74,7 @@ export default function ProfileScreen() {
     const trimmed = nameInput.trim();
     if (trimmed) {
       updateUserName(trimmed);
-      setNotice('Display name updated!');
+      setNotice('Display name updated.');
     }
     setEditing(false);
   };
@@ -74,7 +83,7 @@ export default function ProfileScreen() {
     const ok = useStreakFreeze(todayStr);
     if (ok) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setNotice('❄️ Rest day freeze activated for today!');
+      setNotice('Streak freeze activated for today.');
     } else {
       setNotice(isTodayFrozen ? 'Today already has a freeze active.' : 'No streak freezes left.');
     }
@@ -132,127 +141,187 @@ export default function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>You & Settings 😊</Text>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>ACCOUNT & PREFERENCES</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>Profile</Text>
 
-        {/* Hero Profile Card */}
-        <View style={styles.heroCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {userName ? userName.charAt(0).toUpperCase() : '🌟'}
-            </Text>
+        {/* Hero Profile Bento Card */}
+        <View style={[styles.heroCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.heroTop}>
+            <View
+              style={[
+                styles.avatar,
+                { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+              ]}
+            >
+              <Text style={[styles.avatarText, { color: colors.accent }]}>
+                {userName ? userName.charAt(0).toUpperCase() : 'U'}
+              </Text>
+            </View>
+
+            <View style={{ flex: 1 }}>
+              {editing ? (
+                <View style={styles.editWrap}>
+                  <TextInput
+                    style={[
+                      styles.nameInput,
+                      {
+                        backgroundColor: colors.surfaceMuted,
+                        borderColor: colors.accent,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                    value={nameInput}
+                    onChangeText={setNameInput}
+                    placeholder="Your name"
+                    placeholderTextColor={colors.textSubtle}
+                    autoFocus
+                    onSubmitEditing={handleSaveName}
+                  />
+                  <TouchableOpacity
+                    style={[styles.saveNameBtn, { backgroundColor: colors.accent }]}
+                    onPress={handleSaveName}
+                  >
+                    <Text style={[styles.saveNameText, { color: colors.textOnAccent }]}>Save</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={() => {
+                    setNameInput(userName);
+                    setEditing(true);
+                  }}
+                >
+                  <Text style={[styles.userName, { color: colors.textPrimary }]}>
+                    {userName || 'Member'}
+                  </Text>
+                  <Text style={[styles.editHint, { color: colors.textMuted }]}>Tap to edit display name</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
-          {editing ? (
-            <View style={styles.editWrap}>
-              <TextInput
-                style={styles.nameInput}
-                value={nameInput}
-                onChangeText={setNameInput}
-                placeholder="Your name"
-                placeholderTextColor={Colors.textSubtle}
-                autoFocus
-                onSubmitEditing={handleSaveName}
-              />
-              <TouchableOpacity style={styles.saveNameBtn} onPress={handleSaveName}>
-                <Text style={styles.saveNameText}>Save</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <TouchableOpacity
-              onPress={() => {
-                setNameInput(userName);
-                setEditing(true);
-              }}
-              style={styles.nameCenter}
-            >
-              <Text style={styles.userName}>{userName || 'Wellness Explorer'}</Text>
-              <Text style={styles.editHint}>Tap to edit name ✏️</Text>
-            </TouchableOpacity>
-          )}
-
           {/* Level & XP Bar */}
-          <View style={styles.levelBox}>
+          <View style={[styles.levelBox, { backgroundColor: colors.surfaceMuted }]}>
             <View style={styles.levelRow}>
-              <Text style={styles.levelBadge}>🏅 Level {level}</Text>
-              <Text style={styles.xpText}>{xp} XP total</Text>
+              <Text style={[styles.levelBadge, { color: colors.accent }]}>LEVEL {level}</Text>
+              <Text style={[styles.xpText, { color: colors.textSecondary }]}>{xp} XP total</Text>
             </View>
-            <View style={styles.xpBarBg}>
-              <View style={[styles.xpBarFill, { width: `${xpPct}%` }]} />
+            <View style={[styles.xpBarBg, { backgroundColor: colors.border }]}>
+              <View style={[styles.xpBarFill, { width: `${xpPct}%`, backgroundColor: colors.accent }]} />
             </View>
-            <Text style={styles.xpSub}>{xpInLevel} / 150 XP to Level {level + 1}</Text>
+            <Text style={[styles.xpSub, { color: colors.textMuted }]}>
+              {xpInLevel} / 150 XP to Level {level + 1}
+            </Text>
           </View>
         </View>
 
         {notice && (
-          <View style={styles.noticePill}>
-            <Text style={styles.noticeText}>{notice}</Text>
+          <View style={[styles.noticePill, { backgroundColor: colors.mintSoft, borderColor: colors.mint + '55' }]}>
+            <Text style={[styles.noticeText, { color: colors.mint }]}>{notice}</Text>
           </View>
         )}
 
-        {/* Quick stats */}
+        {/* Quick Bento Metrics */}
         <View style={styles.quickRow}>
-          <View style={[styles.quickCard, { backgroundColor: Colors.mintSoft }]}>
-            <Text style={[styles.quickValue, { color: Colors.mint }]}>{totalDone}</Text>
-            <Text style={styles.quickLabel}>Check-ins</Text>
+          <View style={[styles.quickCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.quickValue, { color: colors.accent }]}>{totalDone}</Text>
+            <Text style={[styles.quickLabel, { color: colors.textMuted }]}>CHECK-INS</Text>
           </View>
-          <View style={[styles.quickCard, { backgroundColor: Colors.butterSoft }]}>
-            <Text style={[styles.quickValue, { color: Colors.amber }]}>{challenges.length}</Text>
-            <Text style={styles.quickLabel}>Quests</Text>
+          <View style={[styles.quickCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.quickValue, { color: colors.purple }]}>{challenges.length}</Text>
+            <Text style={[styles.quickLabel, { color: colors.textMuted }]}>QUESTS</Text>
           </View>
-          <View style={[styles.quickCard, { backgroundColor: Colors.skySoft }]}>
-            <Text style={[styles.quickValue, { color: Colors.sky }]}>{streakFreezes}</Text>
-            <Text style={styles.quickLabel}>Freezes</Text>
+          <View style={[styles.quickCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.quickValue, { color: colors.sky }]}>{streakFreezes}</Text>
+            <Text style={[styles.quickLabel, { color: colors.textMuted }]}>FREEZES</Text>
           </View>
         </View>
 
+        {/* Appearance (Light / Dark / Device) */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Appearance</Text>
+          <Text style={[styles.sectionSub, { color: colors.textMuted }]}>
+            Choose Light, Dark, or match your device appearance automatically.
+          </Text>
+          <ThemeSwitcher />
+        </View>
+
         {/* Streak Freeze Card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>❄️ Streak Freeze / Rest Day</Text>
-          <Text style={styles.sectionSub}>
-            Need a breather today? Use a freeze token to protect your momentum.
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.sectionHeaderInline}>
+            <SnowflakeIcon size={16} color={colors.sky} />
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+              Streak Freeze
+            </Text>
+          </View>
+          <Text style={[styles.sectionSub, { color: colors.textMuted, marginTop: 6 }]}>
+            Protect your momentum on rest days without breaking your chain.
           </Text>
           <TouchableOpacity
             style={[
               styles.freezeBtn,
-              (isTodayFrozen || streakFreezes <= 0) && styles.freezeBtnDisabled,
+              {
+                backgroundColor:
+                  isTodayFrozen || streakFreezes <= 0 ? colors.surfaceMuted : colors.sky,
+              },
             ]}
             onPress={handleUseFreeze}
             disabled={isTodayFrozen || streakFreezes <= 0}
           >
-            <Text style={styles.freezeBtnText}>
+            <Text
+              style={[
+                styles.freezeBtnText,
+                {
+                  color:
+                    isTodayFrozen || streakFreezes <= 0 ? colors.textSubtle : colors.textOnAccent,
+                },
+              ]}
+            >
               {isTodayFrozen
-                ? '✓ Rest Day Active Today'
-                : `Use 1 Freeze Token (${streakFreezes} left)`}
+                ? 'Rest Day Active Today'
+                : `Activate Freeze (${streakFreezes} left)`}
             </Text>
           </TouchableOpacity>
         </View>
 
         {/* Reminders Overview */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>⏰ Reminders Overview</Text>
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.sectionHeaderInline}>
+            <BellIcon size={15} color={colors.amber} />
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginBottom: 0 }]}>
+              Reminders
+            </Text>
+          </View>
           {habits.length === 0 ? (
-            <Text style={styles.emptyText}>Add a habit to configure reminders.</Text>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+              Add a habit to configure daily reminders.
+            </Text>
           ) : (
             habits.map(h => (
               <TouchableOpacity
                 key={h.id}
-                style={styles.reminderRow}
+                style={[styles.reminderRow, { borderBottomColor: colors.border }]}
                 onPress={() => router.push({ pathname: '/habit-modal', params: { editId: h.id } })}
               >
                 <Text style={styles.reminderEmoji}>{h.icon}</Text>
-                <Text style={styles.reminderName} numberOfLines={1}>{h.name}</Text>
+                <Text style={[styles.reminderName, { color: colors.textPrimary }]} numberOfLines={1}>
+                  {h.name}
+                </Text>
                 <View
                   style={[
                     styles.reminderBadge,
-                    { backgroundColor: h.reminderHour !== undefined ? Colors.mintSoft : Colors.surfaceMuted },
+                    {
+                      backgroundColor:
+                        h.reminderHour !== undefined ? colors.mintSoft : colors.surfaceMuted,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.reminderTime,
-                      { color: h.reminderHour !== undefined ? Colors.mint : Colors.textSubtle },
+                      { color: h.reminderHour !== undefined ? colors.mint : colors.textSubtle },
                     ]}
                   >
                     {formatReminder(h.reminderHour, h.reminderMinute)}
@@ -264,121 +333,116 @@ export default function ProfileScreen() {
         </View>
 
         {/* Data & Account */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>⚙️ Data & Account</Text>
-          <TouchableOpacity style={styles.actionRow} onPress={handleExport}>
-            <Text style={styles.actionText}>⬇️ Export JSON Backup</Text>
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Data & Account</Text>
+          <TouchableOpacity
+            style={[styles.actionRow, { backgroundColor: colors.surfaceMuted }]}
+            onPress={handleExport}
+          >
+            <DownloadIcon size={15} color={colors.textPrimary} />
+            <Text style={[styles.actionText, { color: colors.textPrimary }]}>Export JSON Backup</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.actionRow}
+            style={[styles.actionRow, { backgroundColor: colors.surfaceMuted }]}
             onPress={() => {
               clearAIInsights();
               setNotice('Cleared cached AI insights.');
             }}
           >
-            <Text style={styles.actionText}>🧹 Clear Cached AI Insights</Text>
+            <Text style={[styles.actionText, { color: colors.textPrimary }]}>Clear Cached AI Insights</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
-            <Text style={styles.signOutText}>Sign Out</Text>
+          <TouchableOpacity
+            style={[styles.signOutBtn, { backgroundColor: colors.dangerSoft }]}
+            onPress={handleSignOut}
+          >
+            <LogOutIcon size={15} color={colors.rose} />
+            <Text style={[styles.signOutText, { color: colors.rose }]}>Sign Out</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: 112 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: Colors.bg,
-  },
+  safe: { flex: 1 },
   container: {
     paddingHorizontal: Spacing.md,
     paddingTop: Platform.OS === 'android' ? 16 : 8,
   },
+  kicker: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 2,
+  },
   title: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: '900',
-    color: Colors.textPrimary,
-    letterSpacing: -0.6,
+    letterSpacing: -0.7,
     marginBottom: Spacing.md,
   },
   heroCard: {
-    backgroundColor: Colors.card,
     borderRadius: Radii.xl,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
+    borderWidth: 1,
+    padding: Spacing.md,
+    marginBottom: 12,
+  },
+  heroTop: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: Spacing.md,
-    ...Shadows.card,
+    gap: 14,
   },
   avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: Colors.peachSoft,
-    borderWidth: 3,
-    borderColor: Colors.accent,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
   },
   avatarText: {
-    fontSize: 30,
+    fontSize: 24,
     fontWeight: '900',
-    color: Colors.accentBright,
-  },
-  nameCenter: {
-    alignItems: 'center',
   },
   userName: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '900',
-    color: Colors.textPrimary,
+    letterSpacing: -0.4,
   },
   editHint: {
     fontSize: 12,
-    color: Colors.textMuted,
     marginTop: 2,
     fontWeight: '600',
   },
   editWrap: {
     flexDirection: 'row',
     gap: 8,
-    width: '100%',
-    marginTop: 6,
   },
   nameInput: {
     flex: 1,
-    backgroundColor: Colors.bg,
-    borderRadius: Radii.md,
-    borderWidth: 1.5,
-    borderColor: Colors.accent,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: Colors.textPrimary,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
     fontWeight: '700',
   },
   saveNameBtn: {
-    backgroundColor: Colors.accent,
-    borderRadius: Radii.md,
-    paddingHorizontal: 18,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 14,
     justifyContent: 'center',
   },
   saveNameText: {
-    color: Colors.white,
     fontWeight: '800',
+    fontSize: 13,
   },
   levelBox: {
-    width: '100%',
-    backgroundColor: Colors.lavenderSoft,
-    borderRadius: Radii.lg,
-    padding: 14,
-    marginTop: Spacing.md,
+    borderRadius: Radii.md,
+    padding: 12,
+    marginTop: 14,
   },
   levelRow: {
     flexDirection: 'row',
@@ -386,122 +450,129 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   levelBadge: {
-    fontSize: 14,
+    fontSize: 11,
     fontWeight: '900',
-    color: Colors.purple,
+    letterSpacing: 0.8,
   },
   xpText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: Colors.textSecondary,
+    fontWeight: '700',
   },
   xpBarBg: {
-    height: 10,
+    height: 7,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.white,
     overflow: 'hidden',
   },
   xpBarFill: {
     height: '100%',
     borderRadius: Radii.pill,
-    backgroundColor: Colors.purple,
   },
   xpSub: {
     fontSize: 11,
-    color: Colors.textMuted,
-    fontWeight: '700',
+    fontWeight: '600',
     marginTop: 6,
-    textAlign: 'center',
   },
   noticePill: {
-    backgroundColor: Colors.mintSoft,
     borderRadius: Radii.md,
+    borderWidth: 1,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    marginBottom: Spacing.md,
+    marginBottom: 12,
   },
   noticeText: {
-    color: Colors.mint,
     fontWeight: '800',
-    fontSize: 13,
+    fontSize: 12.5,
     textAlign: 'center',
   },
   quickRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: Spacing.md,
+    marginBottom: 12,
   },
   quickCard: {
     flex: 1,
-    borderRadius: Radii.md,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  quickValue: {
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  quickLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  card: {
-    backgroundColor: Colors.card,
     borderRadius: Radii.lg,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    padding: Spacing.md,
-    marginBottom: Spacing.md,
-    ...Shadows.card,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-    marginBottom: 4,
-  },
-  sectionSub: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginBottom: 12,
-  },
-  freezeBtn: {
-    backgroundColor: Colors.sky,
-    borderRadius: Radii.pill,
+    borderWidth: 1,
     paddingVertical: 13,
     alignItems: 'center',
   },
-  freezeBtnDisabled: {
-    backgroundColor: Colors.surfaceMuted,
+  quickValue: {
+    fontSize: 20,
+    fontWeight: '900',
   },
-  freezeBtnText: {
-    color: Colors.white,
-    fontSize: 14,
+  quickLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    marginTop: 2,
+  },
+  card: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: Spacing.md,
+    marginBottom: 12,
+  },
+  sectionHeaderInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  sectionSub: {
+    fontSize: 12.5,
+    marginBottom: 12,
+    lineHeight: 18,
+  },
+  themeToggleRow: {
+    flexDirection: 'row',
+    borderRadius: Radii.pill,
+    padding: 4,
+    gap: 4,
+  },
+  themeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: Radii.pill,
+  },
+  themeBtnText: {
+    fontSize: 12.5,
     fontWeight: '800',
   },
+  freezeBtn: {
+    borderRadius: Radii.pill,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  freezeBtnText: {
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
   emptyText: {
-    color: Colors.textMuted,
     fontSize: 13,
-    paddingVertical: 8,
+    paddingTop: 10,
   },
   reminderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   reminderEmoji: {
-    fontSize: 18,
+    fontSize: 17,
   },
   reminderName: {
     flex: 1,
     fontSize: 14,
     fontWeight: '700',
-    color: Colors.textPrimary,
   },
   reminderBadge: {
     paddingHorizontal: 10,
@@ -509,30 +580,32 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   reminderTime: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
   },
   actionRow: {
-    backgroundColor: Colors.surfaceMuted,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     borderRadius: Radii.md,
     paddingVertical: 13,
     paddingHorizontal: 14,
     marginTop: 8,
   },
   actionText: {
-    color: Colors.textPrimary,
     fontSize: 14,
     fontWeight: '700',
   },
   signOutBtn: {
-    backgroundColor: Colors.dangerSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
     borderRadius: Radii.pill,
     paddingVertical: 13,
-    alignItems: 'center',
     marginTop: 12,
   },
   signOutText: {
-    color: Colors.rose,
     fontSize: 14,
     fontWeight: '800',
   },

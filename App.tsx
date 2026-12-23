@@ -101,7 +101,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor={BG} />
+      <StatusBar barStyle="light-content" />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.container}

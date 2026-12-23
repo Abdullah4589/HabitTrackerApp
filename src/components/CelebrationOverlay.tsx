@@ -7,9 +7,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Colors } from '../theme';
+import { Radii } from '../theme';
+import { useTheme } from '../useTheme';
 
-const FIREWORKS = ['🎆', '🎇', '✨', '🎉', '🏆', '⭐', '💥', '🌟', '🎊', '💫', '🥳', '🔥'];
+const FIREWORKS = ['✦', '★', '◆', '●', '▲', '✦', '★', '◆', '●', '▲', '✦', '★'];
 
 interface Props {
   visible: boolean;
@@ -23,34 +24,35 @@ export default function CelebrationOverlay({
   visible,
   title,
   subtitle,
-  buttonLabel = 'Claim Reward',
+  buttonLabel = 'Continue',
   onDismiss,
 }: Props) {
+  const { colors } = useTheme();
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.7)).current;
+  const scaleAnim = useRef(new Animated.Value(0.82)).current;
   const particles = useRef(
     FIREWORKS.map((_, i) => ({
       x: new Animated.Value(0),
       y: new Animated.Value(0),
       opacity: new Animated.Value(0),
       scale: new Animated.Value(0),
-      delay: i * 80,
-    }))
+      delay: i * 65,
+    })),
   ).current;
 
   useEffect(() => {
     if (!visible) return;
     fadeAnim.setValue(0);
-    scaleAnim.setValue(0.7);
+    scaleAnim.setValue(0.82);
 
     Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-      Animated.spring(scaleAnim, { toValue: 1, tension: 80, friction: 7, useNativeDriver: true }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 240, useNativeDriver: true }),
+      Animated.spring(scaleAnim, { toValue: 1, tension: 85, friction: 8, useNativeDriver: true }),
     ]).start();
 
     const burstAnims = particles.map((p, i) => {
       const angle = (i / particles.length) * 2 * Math.PI;
-      const r = 120 + Math.random() * 80;
+      const r = 115 + Math.random() * 75;
       p.x.setValue(0);
       p.y.setValue(0);
       p.opacity.setValue(0);
@@ -59,24 +61,26 @@ export default function CelebrationOverlay({
         Animated.delay(p.delay),
         Animated.parallel([
           Animated.timing(p.opacity, { toValue: 1, duration: 100, useNativeDriver: true }),
-          Animated.timing(p.scale, { toValue: 1.4, duration: 400, useNativeDriver: true }),
-          Animated.timing(p.x, { toValue: Math.cos(angle) * r, duration: 800, useNativeDriver: true }),
-          Animated.timing(p.y, { toValue: Math.sin(angle) * r - 60, duration: 800, useNativeDriver: true }),
+          Animated.timing(p.scale, { toValue: 1.3, duration: 360, useNativeDriver: true }),
+          Animated.timing(p.x, { toValue: Math.cos(angle) * r, duration: 760, useNativeDriver: true }),
+          Animated.timing(p.y, { toValue: Math.sin(angle) * r - 50, duration: 760, useNativeDriver: true }),
           Animated.sequence([
-            Animated.delay(500),
-            Animated.timing(p.opacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+            Animated.delay(460),
+            Animated.timing(p.opacity, { toValue: 0, duration: 280, useNativeDriver: true }),
           ]),
         ]),
       ]);
     });
-    Animated.loop(Animated.parallel(burstAnims), { iterations: 3 }).start();
+    Animated.loop(Animated.parallel(burstAnims), { iterations: 2 }).start();
   }, [visible]);
 
   if (!visible) return null;
 
+  const particleColors = [colors.accent, colors.purple, colors.sky, colors.mint, colors.amber];
+
   return (
     <Modal transparent animationType="none" visible={visible} onRequestClose={onDismiss}>
-      <Animated.View style={[styles.backdrop, { opacity: fadeAnim }]}>
+      <Animated.View style={[styles.backdrop, { backgroundColor: colors.overlay, opacity: fadeAnim }]}>
         <View style={styles.particleContainer} pointerEvents="none">
           {particles.map((p, i) => (
             <Animated.Text
@@ -84,6 +88,7 @@ export default function CelebrationOverlay({
               style={[
                 styles.firework,
                 {
+                  color: particleColors[i % particleColors.length],
                   transform: [{ translateX: p.x }, { translateY: p.y }, { scale: p.scale }],
                   opacity: p.opacity,
                 },
@@ -94,12 +99,27 @@ export default function CelebrationOverlay({
           ))}
         </View>
 
-        <Animated.View style={[styles.card, { transform: [{ scale: scaleAnim }] }]}>
-          <Text style={styles.trophy}>🏆</Text>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>{subtitle}</Text>
-          <TouchableOpacity style={styles.button} onPress={onDismiss} activeOpacity={0.85}>
-            <Text style={styles.buttonText}>{buttonLabel}</Text>
+        <Animated.View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.borderStrong,
+              transform: [{ scale: scaleAnim }],
+            },
+          ]}
+        >
+          <View style={[styles.badgeCircle, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}>
+            <Text style={[styles.badgeMark, { color: colors.accent }]}>✦</Text>
+          </View>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>{subtitle}</Text>
+          <TouchableOpacity
+            style={[styles.button, { backgroundColor: colors.accent }]}
+            onPress={onDismiss}
+            activeOpacity={0.85}
+          >
+            <Text style={[styles.buttonText, { color: colors.textOnAccent }]}>{buttonLabel}</Text>
           </TouchableOpacity>
         </Animated.View>
       </Animated.View>
@@ -110,7 +130,6 @@ export default function CelebrationOverlay({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -121,44 +140,53 @@ const styles = StyleSheet.create({
   },
   firework: {
     position: 'absolute',
-    fontSize: 28,
+    fontSize: 22,
+    fontWeight: '900',
   },
   card: {
-    backgroundColor: Colors.card,
-    borderRadius: 28,
-    padding: 36,
+    borderRadius: Radii.xl,
+    padding: 30,
     alignItems: 'center',
-    width: '80%',
+    width: '84%',
+    maxWidth: 360,
     borderWidth: 1,
-    borderColor: Colors.border,
   },
-  trophy: {
-    fontSize: 64,
-    marginBottom: 16,
+  badgeCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  badgeMark: {
+    fontSize: 30,
+    fontWeight: '900',
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: Colors.textPrimary,
+    fontSize: 24,
+    fontWeight: '900',
     textAlign: 'center',
-    marginBottom: 10,
+    letterSpacing: -0.5,
+    marginBottom: 8,
   },
   subtitle: {
-    fontSize: 15,
-    color: Colors.textMuted,
+    fontSize: 14,
     textAlign: 'center',
-    marginBottom: 28,
-    lineHeight: 22,
+    marginBottom: 26,
+    lineHeight: 21,
   },
   button: {
-    backgroundColor: Colors.accent,
-    borderRadius: 14,
+    borderRadius: Radii.pill,
     paddingVertical: 14,
-    paddingHorizontal: 32,
+    paddingHorizontal: 36,
+    width: '100%',
+    alignItems: 'center',
   },
   buttonText: {
-    color: Colors.bg,
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
 });

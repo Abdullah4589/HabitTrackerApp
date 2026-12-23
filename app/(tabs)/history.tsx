@@ -10,9 +10,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStore } from '../../src/store';
-import { Colors, Radii, Shadows, Spacing } from '../../src/theme';
+import { Radii, Spacing } from '../../src/theme';
+import { useTheme } from '../../src/useTheme';
 import { MOOD_OPTIONS } from '../../src/types';
 import ConsistencyChart from '../../src/components/ConsistencyChart';
+import { SparklesIcon } from '../../src/components/Icons';
 import { dateKey, parseDateKey, todayKey } from '../../src/date';
 import {
   buildLogIndex,
@@ -23,7 +25,6 @@ import {
 } from '../../src/stats';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const BAR_COLORS = ['#FF6B6B', '#F59E0B', '#10B981', '#0EA5E9', '#8B5CF6', '#EC4899', '#14B8A6'];
 
 function formatDateHeading(dateStr: string, iso?: string): string {
   const todayStr = todayKey();
@@ -32,7 +33,7 @@ function formatDateHeading(dateStr: string, iso?: string): string {
   yesterday.setDate(yesterday.getDate() - 1);
   if (dateStr === dateKey(yesterday)) return 'Yesterday';
   const d = iso ? new Date(iso) : parseDateKey(dateStr);
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 function formatTime(iso: string): string {
@@ -40,6 +41,7 @@ function formatTime(iso: string): string {
 }
 
 export default function HistoryScreen() {
+  const { colors } = useTheme();
   const habits = useStore(s => s.habits);
   const logs = useStore(s => s.logs);
   const focusSessions = useStore(s => s.focusSessions);
@@ -76,28 +78,33 @@ export default function HistoryScreen() {
     let bestOverall = 0;
     const habitMap = new Map(habits.map(h => [h.id, h]));
 
-    const breakdown = habits.map(h => {
-      const dates = logIndex.completedByHabit.get(h.id);
-      const currentStreak = computeStreakFromSet(dates, todayStr);
-      const bestStreak = computeBestStreakFromSet(dates);
-      const completed30 = countCompletedDaysInWindow(dates, 30, todayStr);
-      if (currentStreak > bestCurrent) bestCurrent = currentStreak;
-      if (bestStreak > bestOverall) bestOverall = bestStreak;
-      return {
-        habit: h,
-        currentStreak,
-        bestStreak,
-        rate30: Math.round((completed30 / 30) * 100),
-        completed30,
-      };
-    }).sort((a, b) => b.rate30 - a.rate30 || b.currentStreak - a.currentStreak);
+    const breakdown = habits
+      .map(h => {
+        const dates = logIndex.completedByHabit.get(h.id);
+        const currentStreak = computeStreakFromSet(dates, todayStr);
+        const bestStreak = computeBestStreakFromSet(dates);
+        const completed30 = countCompletedDaysInWindow(dates, 30, todayStr);
+        if (currentStreak > bestCurrent) bestCurrent = currentStreak;
+        if (bestStreak > bestOverall) bestOverall = bestStreak;
+        return {
+          habit: h,
+          currentStreak,
+          bestStreak,
+          rate30: Math.round((completed30 / 30) * 100),
+          completed30,
+        };
+      })
+      .sort((a, b) => b.rate30 - a.rate30 || b.currentStreak - a.currentStreak);
 
     const wCounts = [0, 0, 0, 0, 0, 0, 0];
     const completedLogs = logs
       .filter(l => l.fullyCompletedAt)
       .sort((a, b) => (b.fullyCompletedAt! > a.fullyCompletedAt! ? 1 : -1));
 
-    const grouped = new Map<string, (typeof completedLogs[number] & { habit: typeof habits[number] | undefined })[]>();
+    const grouped = new Map<
+      string,
+      (typeof completedLogs[number] & { habit: typeof habits[number] | undefined })[]
+    >();
     for (let i = 0; i < completedLogs.length; i++) {
       const l = completedLogs[i];
       wCounts[parseDateKey(l.date).getDay()]++;
@@ -118,159 +125,169 @@ export default function HistoryScreen() {
       }
     });
 
-    const sectionList = Array.from(grouped.entries()).map(([date, data]) => ({
-      date,
-      title: formatDateHeading(date, data[0]?.fullyCompletedAt),
-      data,
-    }));
+    const focusTotal = focusSessions.reduce((acc, s) => acc + s.minutes, 0);
 
     return {
       globalCurrentStreak: bestCurrent,
       globalBestStreak: bestOverall,
       sevenDayAverage: computeAverageCompletion(habits, logIndex, 7, todayStr),
-      totalFocusMinutes: focusSessions.reduce((acc, s) => acc + s.minutes, 0),
+      totalFocusMinutes: focusTotal,
       weekdayCounts: wCounts,
       bestDayLabel: maxW > 0 ? WEEKDAYS[bestIdx] : '—',
       habitBreakdown: breakdown,
-      sections: sectionList,
+      sections: Array.from(grouped.entries()).slice(0, 7),
     };
   }, [habits, logs, focusSessions, logIndex, todayStr]);
 
   const maxWeekdayCount = Math.max(1, ...weekdayCounts);
 
-  const moodSummary = useMemo(() => {
-    const counts: Record<string, number> = {};
-    Object.values(dailyReflections).forEach(r => {
-      if (r.mood) counts[r.mood] = (counts[r.mood] ?? 0) + 1;
-    });
-    return MOOD_OPTIONS.map(m => ({ ...m, count: counts[m.key] ?? 0 })).filter(m => m.count > 0);
-  }, [dailyReflections]);
+  const recentReflections = useMemo(
+    () =>
+      Object.entries(dailyReflections)
+        .filter(([, r]) => r.mood || r.note?.trim())
+        .sort(([a], [b]) => (b > a ? 1 : -1))
+        .slice(0, 5),
+    [dailyReflections],
+  );
 
-  const handleGenerateSummary = async (type: 'weekly_summary' | 'monthly_summary') => {
+  const handleFetchSummary = async (type: 'weekly_summary' | 'monthly_summary') => {
     setSummaryError(null);
     try {
       await fetchAIInsight(type);
     } catch (e) {
-      const message = e instanceof Error && e.message ? e.message : '';
-      setSummaryError(message || 'Could not reach AI service. Try again later.');
+      const msg = e instanceof Error && e.message ? e.message : '';
+      setSummaryError(msg || 'Could not reach AI service. Try again later.');
     }
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>Insights & History 📊</Text>
-        <Text style={styles.subtitle}>Celebrate every streak, focus minute, and milestone.</Text>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>PERFORMANCE & ANALYTICS</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>Insights</Text>
 
-        {/* Colorful Stats Grid */}
-        <View style={styles.statsGrid}>
-          <View style={[styles.statCard, { backgroundColor: Colors.peachSoft }]}>
-            <Text style={styles.statEmoji}>🔥</Text>
-            <Text style={[styles.statNum, { color: Colors.accentBright }]}>{globalCurrentStreak}d</Text>
-            <Text style={styles.statLabel}>Top Streak</Text>
+        {/* Bento KPI Grid (2x2) */}
+        <View style={styles.kpiGrid}>
+          <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>CURRENT STREAK</Text>
+            <Text style={[styles.kpiValue, { color: colors.accent }]}>{globalCurrentStreak}d</Text>
           </View>
-          <View style={[styles.statCard, { backgroundColor: Colors.butterSoft }]}>
-            <Text style={styles.statEmoji}>👑</Text>
-            <Text style={[styles.statNum, { color: Colors.amber }]}>{globalBestStreak}d</Text>
-            <Text style={styles.statLabel}>Best Ever</Text>
+          <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>BEST STREAK</Text>
+            <Text style={[styles.kpiValue, { color: colors.amber }]}>{globalBestStreak}d</Text>
           </View>
-          <View style={[styles.statCard, { backgroundColor: Colors.mintSoft }]}>
-            <Text style={styles.statEmoji}>📈</Text>
-            <Text style={[styles.statNum, { color: Colors.mint }]}>{sevenDayAverage}%</Text>
-            <Text style={styles.statLabel}>7-Day Avg</Text>
+          <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>7-DAY RATE</Text>
+            <Text style={[styles.kpiValue, { color: colors.mint }]}>{sevenDayAverage}%</Text>
           </View>
-          <View style={[styles.statCard, { backgroundColor: Colors.lavenderSoft }]}>
-            <Text style={styles.statEmoji}>⏱</Text>
-            <Text style={[styles.statNum, { color: Colors.purple }]}>{totalFocusMinutes}m</Text>
-            <Text style={styles.statLabel}>Focused</Text>
+          <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>FOCUS TIME</Text>
+            <Text style={[styles.kpiValue, { color: colors.purple }]}>{totalFocusMinutes}m</Text>
           </View>
         </View>
 
-        {/* Best Day of Week Chart */}
-        <View style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <View>
-              <Text style={styles.sectionTitle}>Best Day of Week</Text>
-              <Text style={styles.sectionSub}>Total completed check-ins by weekday</Text>
-            </View>
-            <View style={styles.bestDayBadge}>
-              <Text style={styles.bestDayText}>⭐ {bestDayLabel}</Text>
-            </View>
+        {/* 28-Day Consistency Chart */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.cardHeader}>
+            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>28-Day Consistency</Text>
+            <Text style={[styles.cardSub, { color: colors.textMuted }]}>Best day: {bestDayLabel}</Text>
           </View>
-          <View style={styles.barChartRow}>
-            {WEEKDAYS.map((day, idx) => {
-              const count = weekdayCounts[idx];
-              const pct = Math.max(8, Math.round((count / maxWeekdayCount) * 100));
+          <ConsistencyChart habits={habits} logIndex={logIndex} />
+        </View>
+
+        {/* Weekday Distribution Bar Chart */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.cardTitle, { color: colors.textPrimary, marginBottom: 14 }]}>
+            Completions by Weekday
+          </Text>
+          <View style={styles.barsRow}>
+            {weekdayCounts.map((count, idx) => {
+              const heightPct = Math.max(8, Math.round((count / maxWeekdayCount) * 100));
+              const isPeak = count > 0 && count === maxWeekdayCount;
               return (
-                <View key={day} style={styles.barCol}>
-                  <Text style={styles.barCount}>{count > 0 ? count : ''}</Text>
-                  <View style={styles.barTrack}>
+                <View key={WEEKDAYS[idx]} style={styles.barCol}>
+                  <Text style={[styles.barNum, { color: colors.textMuted }]}>{count}</Text>
+                  <View style={[styles.barTrack, { backgroundColor: colors.surfaceMuted }]}>
                     <View
                       style={[
-                        styles.barColFill,
+                        styles.barFill,
                         {
-                          height: `${count > 0 ? pct : 6}%`,
-                          backgroundColor: count > 0 ? BAR_COLORS[idx] : Colors.surfaceMuted,
+                          height: `${heightPct}%`,
+                          backgroundColor: isPeak ? colors.accent : colors.purple,
                         },
                       ]}
                     />
                   </View>
-                  <Text style={styles.barDay}>{day}</Text>
+                  <Text style={[styles.barLabel, { color: isPeak ? colors.accent : colors.textSubtle }]}>
+                    {WEEKDAYS[idx]}
+                  </Text>
                 </View>
               );
             })}
           </View>
         </View>
 
-        {/* Mood Summary */}
-        {moodSummary.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Mood Snapshot</Text>
-            <Text style={styles.sectionSub}>How you've been feeling across check-ins</Text>
-            <View style={styles.moodWrap}>
-              {moodSummary.map(m => (
-                <View key={m.key} style={[styles.moodPill, { backgroundColor: m.color + '18' }]}>
-                  <Text style={styles.moodPillText}>
-                    {m.emoji} {m.label}: <Text style={{ fontWeight: '900', color: m.color }}>{m.count}</Text>
-                  </Text>
-                </View>
-              ))}
-            </View>
+        {/* AI Summaries */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.purple + '44' }]}>
+          <View style={styles.aiHeader}>
+            <SparklesIcon size={15} color={colors.purple} />
+            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>AI Reflections</Text>
           </View>
-        )}
+          {summaryError && <Text style={[styles.errorText, { color: colors.rose }]}>{summaryError}</Text>}
 
-        {/* Consistency Heatmap */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Consistency</Text>
-          <Text style={styles.sectionSub}>Last 4 weeks across all habits</Text>
-          <ConsistencyChart habits={habits} logIndex={logIndex} />
+          {(
+            [
+              { type: 'weekly_summary' as const, title: 'Weekly Report', insight: weeklyInsight },
+              { type: 'monthly_summary' as const, title: 'Monthly Report', insight: monthlyInsight },
+            ]
+          ).map(block => (
+            <View
+              key={block.type}
+              style={[styles.aiBlock, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+            >
+              <View style={styles.aiBlockHeader}>
+                <Text style={[styles.aiBlockTitle, { color: colors.textPrimary }]}>{block.title}</Text>
+                <TouchableOpacity
+                  style={[styles.genBtn, { backgroundColor: colors.purpleSoft }]}
+                  onPress={() => handleFetchSummary(block.type)}
+                  disabled={aiLoading}
+                >
+                  {aiLoading ? (
+                    <ActivityIndicator size="small" color={colors.purple} />
+                  ) : (
+                    <Text style={[styles.genBtnText, { color: colors.purple }]}>
+                      {block.insight ? 'Refresh' : 'Generate'}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+              <Text style={[styles.aiContent, { color: block.insight ? colors.textSecondary : colors.textMuted }]}>
+                {block.insight?.content ?? `Tap Generate for an AI ${block.title.toLowerCase()}.`}
+              </Text>
+            </View>
+          ))}
         </View>
 
-        {/* Habit Breakdown */}
+        {/* 30-Day Habit Leaderboard */}
         {habitBreakdown.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Habit Breakdown</Text>
-            <Text style={styles.sectionSub}>30-day completion rate & streaks</Text>
-            {habitBreakdown.map(({ habit, currentStreak, bestStreak, rate30, completed30 }) => (
-              <View key={habit.id} style={styles.breakdownRow}>
-                <View style={[styles.breakdownIconBg, { backgroundColor: habit.color + '20' }]}>
-                  <Text style={styles.breakdownIcon}>{habit.icon}</Text>
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.textPrimary, marginBottom: 10 }]}>
+              30-Day Breakdown
+            </Text>
+            {habitBreakdown.map(item => (
+              <View key={item.habit.id} style={[styles.leaderRow, { borderBottomColor: colors.border }]}>
+                <Text style={styles.leaderIcon}>{item.habit.icon}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.leaderName, { color: colors.textPrimary }]} numberOfLines={1}>
+                    {item.habit.name}
+                  </Text>
+                  <Text style={[styles.leaderMeta, { color: colors.textMuted }]}>
+                    Current {item.currentStreak}d · Best {item.bestStreak}d
+                  </Text>
                 </View>
-                <View style={styles.breakdownInfo}>
-                  <View style={styles.breakdownTop}>
-                    <Text style={styles.breakdownName} numberOfLines={1}>{habit.name}</Text>
-                    <Text style={[styles.breakdownRate, { color: habit.color }]}>{rate30}%</Text>
-                  </View>
-                  <View style={styles.breakdownBarBg}>
-                    <View
-                      style={[
-                        styles.breakdownBarFill,
-                        { width: `${rate30}%`, backgroundColor: habit.color },
-                      ]}
-                    />
-                  </View>
-                  <Text style={styles.breakdownMeta}>
-                    {completed30}/30 days · 🔥 {currentStreak}d current · 👑 {bestStreak}d best
+                <View style={[styles.rateBadge, { backgroundColor: item.habit.color + '20' }]}>
+                  <Text style={[styles.rateBadgeText, { color: item.habit.color }]}>
+                    {item.rate30}%
                   </Text>
                 </View>
               </View>
@@ -278,360 +295,241 @@ export default function HistoryScreen() {
           </View>
         )}
 
-        {/* AI Reflections */}
-        {habits.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>AI Reflections ✨</Text>
-            <Text style={styles.sectionSub}>Personalized summaries of your progress</Text>
-
-            {summaryError && <Text style={styles.summaryError}>{summaryError}</Text>}
-
-            <View style={[styles.insightBox, { backgroundColor: Colors.lavenderSoft }]}>
-              <View style={styles.insightHeader}>
-                <Text style={styles.insightLabel}>Weekly Summary</Text>
-                <TouchableOpacity
-                  style={styles.insightBtn}
-                  onPress={() => handleGenerateSummary('weekly_summary')}
-                  disabled={aiLoading}
-                >
-                  {aiLoading ? (
-                    <ActivityIndicator size="small" color={Colors.purple} />
-                  ) : (
-                    <Text style={styles.insightBtnText}>
-                      {weeklyInsight ? 'Refresh ↻' : 'Generate'}
+        {/* Recent Mood Reflections */}
+        {recentReflections.length > 0 && (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.textPrimary, marginBottom: 10 }]}>
+              Recent Check-ins
+            </Text>
+            {recentReflections.map(([dateStr, r]) => {
+              const moodMeta = MOOD_OPTIONS.find(m => m.key === r.mood);
+              return (
+                <View key={dateStr} style={[styles.refRow, { borderBottomColor: colors.border }]}>
+                  <Text style={styles.refEmoji}>{moodMeta?.emoji ?? '◎'}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.refDate, { color: colors.textPrimary }]}>
+                      {formatDateHeading(dateStr)}
+                      {moodMeta ? ` · ${moodMeta.label}` : ''}
                     </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-              <Text style={weeklyInsight ? styles.insightBody : styles.insightPlaceholder}>
-                {weeklyInsight ? weeklyInsight.content : 'Generate a reflection on your last 7 days.'}
-              </Text>
-            </View>
-
-            <View style={[styles.insightBox, { backgroundColor: Colors.skySoft, marginBottom: 0 }]}>
-              <View style={styles.insightHeader}>
-                <Text style={styles.insightLabel}>Monthly Summary</Text>
-                <TouchableOpacity
-                  style={styles.insightBtn}
-                  onPress={() => handleGenerateSummary('monthly_summary')}
-                  disabled={aiLoading}
-                >
-                  {aiLoading ? (
-                    <ActivityIndicator size="small" color={Colors.sky} />
-                  ) : (
-                    <Text style={[styles.insightBtnText, { color: Colors.sky }]}>
-                      {monthlyInsight ? 'Refresh ↻' : 'Generate'}
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-              <Text style={monthlyInsight ? styles.insightBody : styles.insightPlaceholder}>
-                {monthlyInsight ? monthlyInsight.content : 'Generate a reflection on your last 30 days.'}
-              </Text>
-            </View>
+                    {Boolean(r.note?.trim()) && (
+                      <Text style={[styles.refNote, { color: colors.textMuted }]}>{r.note}</Text>
+                    )}
+                  </View>
+                </View>
+              );
+            })}
           </View>
         )}
 
-        {/* Activity Log */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Activity Log</Text>
-          <Text style={styles.sectionSub}>Completed check-ins grouped by day</Text>
-          {sections.length === 0 ? (
-            <Text style={styles.emptyLogText}>No completed logs yet. Check off a habit to start! 🌱</Text>
-          ) : (
-            sections.map(section => (
-              <View key={section.date} style={styles.logGroup}>
-                <Text style={styles.logGroupTitle}>{section.title}</Text>
-                {section.data.map(item => (
-                  <View key={item.id} style={styles.logRow}>
-                    <Text style={styles.logEmoji}>{item.habit?.icon ?? '✅'}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.logName}>{item.habit?.name ?? 'Deleted habit'}</Text>
-                      <Text style={styles.logMeta}>
-                        {item.completedCount}× completed
-                        {item.fullyCompletedAt ? ` · ${formatTime(item.fullyCompletedAt)}` : ''}
-                      </Text>
-                    </View>
+        {/* Recent Activity Log */}
+        {sections.length > 0 && (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.textPrimary, marginBottom: 10 }]}>
+              Activity Log
+            </Text>
+            {sections.map(([dateStr, items]) => (
+              <View key={dateStr} style={styles.logGroup}>
+                <Text style={[styles.logDate, { color: colors.textMuted }]}>
+                  {formatDateHeading(dateStr, items[0]?.fullyCompletedAt)}
+                </Text>
+                {items.map(l => (
+                  <View key={l.id} style={styles.logItem}>
+                    <Text style={styles.logIcon}>{l.habit?.icon ?? '✓'}</Text>
+                    <Text style={[styles.logName, { color: colors.textPrimary }]} numberOfLines={1}>
+                      {l.habit?.name ?? 'Habit'}
+                    </Text>
+                    <Text style={[styles.logTime, { color: colors.textSubtle }]}>
+                      {l.fullyCompletedAt ? formatTime(l.fullyCompletedAt) : ''}
+                    </Text>
                   </View>
                 ))}
               </View>
-            ))
-          )}
-        </View>
+            ))}
+          </View>
+        )}
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: 112 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: Colors.bg,
-  },
-  scrollContent: {
+  safe: { flex: 1 },
+  container: {
     paddingHorizontal: Spacing.md,
     paddingTop: Platform.OS === 'android' ? 16 : 8,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: Colors.textPrimary,
-    letterSpacing: -0.6,
+  kicker: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 2,
   },
-  subtitle: {
-    fontSize: 13,
-    color: Colors.textMuted,
-    fontWeight: '600',
-    marginTop: 2,
+  title: {
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -0.7,
     marginBottom: Spacing.md,
   },
-  statsGrid: {
+  kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
-    marginBottom: Spacing.md,
+    marginBottom: 12,
   },
-  statCard: {
-    width: '48%',
-    flexGrow: 1,
+  kpiTile: {
+    width: '48.4%',
     borderRadius: Radii.lg,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    alignItems: 'center',
+    borderWidth: 1,
+    padding: 14,
   },
-  statEmoji: {
-    fontSize: 20,
-    marginBottom: 4,
+  kpiLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
   },
-  statNum: {
-    fontSize: 24,
+  kpiValue: {
+    fontSize: 26,
     fontWeight: '900',
-  },
-  statLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    marginTop: 2,
+    letterSpacing: -0.6,
+    marginTop: 4,
   },
   card: {
-    backgroundColor: Colors.card,
     borderRadius: Radii.lg,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderWidth: 1,
     padding: Spacing.md,
-    marginBottom: Spacing.md,
-    ...Shadows.card,
+    marginBottom: 12,
   },
-  cardHeaderRow: {
+  cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    marginBottom: 14,
   },
-  bestDayBadge: {
-    backgroundColor: Colors.butterSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-  },
-  bestDayText: {
-    fontSize: 12,
+  cardTitle: {
+    fontSize: 15,
     fontWeight: '800',
-    color: Colors.amber,
   },
-  barChartRow: {
+  cardSub: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  barsRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'flex-end',
+    justifyContent: 'space-between',
     height: 110,
-    marginTop: 6,
-    gap: 6,
+    gap: 8,
   },
   barCol: {
     flex: 1,
     alignItems: 'center',
     height: '100%',
     justifyContent: 'flex-end',
-    gap: 4,
+    gap: 5,
   },
-  barCount: {
+  barNum: {
     fontSize: 10,
     fontWeight: '800',
-    color: Colors.textSecondary,
-    height: 14,
   },
   barTrack: {
     width: '100%',
-    height: 70,
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  barColFill: {
-    width: '72%',
+    flex: 1,
     borderRadius: 6,
-  },
-  barDay: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textMuted,
-  },
-  moodWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  moodPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: Radii.pill,
-  },
-  moodPillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  sectionSub: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 2,
-    marginBottom: Spacing.sm + 4,
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 12,
-  },
-  breakdownIconBg: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  breakdownIcon: {
-    fontSize: 20,
-  },
-  breakdownInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  breakdownTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  breakdownName: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-    flex: 1,
-    marginRight: 8,
-  },
-  breakdownRate: {
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  breakdownBarBg: {
-    height: 8,
-    borderRadius: Radii.pill,
-    backgroundColor: Colors.surfaceMuted,
+    justifyContent: 'flex-end',
     overflow: 'hidden',
   },
-  breakdownBarFill: {
-    height: '100%',
-    borderRadius: Radii.pill,
+  barFill: {
+    width: '100%',
+    borderRadius: 6,
   },
-  breakdownMeta: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    fontWeight: '600',
+  barLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
-  summaryError: {
-    color: Colors.rose,
-    fontSize: 13,
-    marginBottom: Spacing.sm,
-  },
-  insightBox: {
-    borderRadius: Radii.md,
-    padding: 12,
+  aiHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     marginBottom: 10,
   },
-  insightHeader: {
+  errorText: {
+    fontSize: 12.5,
+    marginBottom: 8,
+  },
+  aiBlock: {
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    padding: 12,
+    marginTop: 8,
+  },
+  aiBlockHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 6,
   },
-  insightLabel: {
-    fontSize: 13,
+  aiBlockTitle: {
+    fontSize: 13.5,
     fontWeight: '800',
-    color: Colors.textPrimary,
   },
-  insightBtn: {
-    backgroundColor: Colors.white,
-    paddingHorizontal: 11,
+  genBtn: {
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
-    minWidth: 70,
-    alignItems: 'center',
   },
-  insightBtnText: {
-    color: Colors.purple,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  insightBody: {
-    fontSize: 13,
-    color: Colors.textPrimary,
-    lineHeight: 19,
-  },
-  insightPlaceholder: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-  },
-  emptyLogText: {
-    color: Colors.textMuted,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: Spacing.md,
-  },
-  logGroup: {
-    marginBottom: Spacing.md,
-  },
-  logGroupTitle: {
+  genBtnText: {
     fontSize: 11,
     fontWeight: '800',
-    color: Colors.textSubtle,
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-    marginBottom: 6,
   },
-  logRow: {
+  aiContent: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  leaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  logEmoji: {
-    fontSize: 18,
+  leaderIcon: { fontSize: 19 },
+  leaderName: { fontSize: 14, fontWeight: '800' },
+  leaderMeta: { fontSize: 11.5, marginTop: 1 },
+  rateBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
   },
-  logName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  logMeta: {
+  rateBadgeText: {
     fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 1,
+    fontWeight: '900',
   },
+  refRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  refEmoji: { fontSize: 20 },
+  refDate: { fontSize: 13, fontWeight: '800' },
+  refNote: { fontSize: 12.5, marginTop: 2, lineHeight: 18 },
+  logGroup: { marginBottom: 10 },
+  logDate: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
+  logItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+  },
+  logIcon: { fontSize: 15 },
+  logName: { flex: 1, fontSize: 13.5, fontWeight: '700' },
+  logTime: { fontSize: 11.5, fontWeight: '600' },
 });

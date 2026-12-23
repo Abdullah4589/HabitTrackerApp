@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, View, Text, StyleSheet } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { Colors } from '../theme';
+import { useTheme } from '../useTheme';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -13,17 +13,24 @@ interface Props {
   trackColor?: string;
   label?: string;
   labelSize?: number;
+  labelColor?: string;
 }
 
 function ProgressRing({
   progress,
   size = 72,
   strokeWidth = 7,
-  color = Colors.accent,
-  trackColor = Colors.surfaceMuted,
+  color,
+  trackColor,
   label,
   labelSize,
+  labelColor,
 }: Props) {
+  const { colors } = useTheme();
+  const ringColor = color ?? colors.accent;
+  const ringTrack = trackColor ?? colors.surfaceMuted;
+  const textCol = labelColor ?? colors.textPrimary;
+
   const clamped = Math.max(0, Math.min(1, progress));
   const radius = (size - strokeWidth) / 2;
   const circumference = radius * 2 * Math.PI;
@@ -51,7 +58,7 @@ function ProgressRing({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={trackColor}
+          stroke={ringTrack}
           strokeWidth={strokeWidth}
           fill="none"
         />
@@ -59,7 +66,7 @@ function ProgressRing({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={color}
+          stroke={ringColor}
           strokeWidth={strokeWidth}
           fill="none"
           strokeDasharray={`${circumference} ${circumference}`}
@@ -74,7 +81,7 @@ function ProgressRing({
         <Text
           style={[
             styles.label,
-            { color: Colors.textPrimary, fontSize: labelSize ?? Math.max(12, Math.round(size * 0.21)) },
+            { color: textCol, fontSize: labelSize ?? Math.max(12, Math.round(size * 0.21)) },
           ]}
         >
           {label}
@@ -89,6 +96,6 @@ export default React.memo(ProgressRing);
 const styles = StyleSheet.create({
   label: {
     fontWeight: '800',
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
 });

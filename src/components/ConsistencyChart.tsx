@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Radii } from '../theme';
+import { Radii } from '../theme';
+import { useTheme } from '../useTheme';
 import { Habit } from '../types';
 import { LogIndex, computeConsistencyFromSet } from '../stats';
 
@@ -13,10 +14,12 @@ interface Props {
 }
 
 function ConsistencyChart({ habits, logIndex }: Props) {
+  const { colors } = useTheme();
+
   if (habits.length === 0) {
     return (
       <View style={styles.empty}>
-        <Text style={styles.emptyText}>No habits yet to chart</Text>
+        <Text style={[styles.emptyText, { color: colors.textMuted }]}>No habits yet to chart</Text>
       </View>
     );
   }
@@ -35,10 +38,10 @@ function ConsistencyChart({ habits, logIndex }: Props) {
         return (
           <View key={habit.id} style={styles.row}>
             <View style={styles.labelCol}>
-              <Text style={styles.habitLabel} numberOfLines={1}>
+              <Text style={[styles.habitLabel, { color: colors.textPrimary }]} numberOfLines={1}>
                 {habit.icon} {habit.name}
               </Text>
-              <View style={[styles.pctBadge, { backgroundColor: habit.color + '20' }]}>
+              <View style={[styles.pctBadge, { backgroundColor: habit.color + '22', borderColor: habit.color + '44' }]}>
                 <Text style={[styles.pctText, { color: habit.color }]}>{pct}%</Text>
               </View>
             </View>
@@ -48,7 +51,10 @@ function ConsistencyChart({ habits, logIndex }: Props) {
                   key={i}
                   style={[
                     styles.circle,
-                    { backgroundColor: done ? habit.color : Colors.surfaceMuted },
+                    {
+                      backgroundColor: done ? habit.color : colors.surfaceMuted,
+                      borderColor: done ? habit.color : colors.border,
+                    },
                   ]}
                 />
               ))}
@@ -57,8 +63,8 @@ function ConsistencyChart({ habits, logIndex }: Props) {
         );
       })}
       <View style={styles.dayLabels}>
-        <Text style={styles.dayLabel}>4 weeks ago</Text>
-        <Text style={styles.dayLabel}>Today</Text>
+        <Text style={[styles.dayLabel, { color: colors.textSubtle }]}>28d ago</Text>
+        <Text style={[styles.dayLabel, { color: colors.textSubtle }]}>Today</Text>
       </View>
     </View>
   );
@@ -80,13 +86,13 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '700',
-    color: Colors.textPrimary,
     marginRight: 8,
   },
   pctBadge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   pctText: {
     fontSize: 11,
@@ -100,8 +106,9 @@ const styles = StyleSheet.create({
   },
   circle: {
     flex: 1,
-    height: 12,
-    borderRadius: 4,
+    height: 11,
+    borderRadius: 3,
+    borderWidth: 1,
   },
   dayLabels: {
     flexDirection: 'row',
@@ -110,15 +117,15 @@ const styles = StyleSheet.create({
   },
   dayLabel: {
     fontSize: 10,
-    color: Colors.textSubtle,
     fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
   empty: {
     padding: 20,
     alignItems: 'center',
   },
   emptyText: {
-    color: Colors.textMuted,
     fontSize: 14,
   },
 });

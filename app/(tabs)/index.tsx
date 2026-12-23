@@ -15,11 +15,31 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useStore } from '../../src/store';
-import { Colors, Radii, Shadows, Spacing } from '../../src/theme';
-import { HABIT_CATEGORIES, HabitCategory, MOOD_OPTIONS } from '../../src/types';
+import { Radii, Shadows, Spacing } from '../../src/theme';
+import { useTheme } from '../../src/useTheme';
+import {
+  MAX_HABITS,
+  MOOD_OPTIONS,
+  TIME_OF_DAY_OPTIONS,
+  TimeOfDay,
+} from '../../src/types';
+import { isHabitScheduledOnDate } from '../../src/schedules';
 import HabitCard from '../../src/components/HabitCard';
 import ProgressRing from '../../src/components/ProgressRing';
 import CelebrationOverlay from '../../src/components/CelebrationOverlay';
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FlameIcon,
+  FocusIcon,
+  PlusIcon,
+  SearchIcon,
+  SnowflakeIcon,
+  SparklesIcon,
+  SunIcon,
+  SunriseIcon,
+  SunsetIcon,
+} from '../../src/components/Icons';
 import { playAllDoneSound } from '../../src/sound';
 import { parseDateKey, todayKey } from '../../src/date';
 import {
@@ -44,7 +64,7 @@ function formatSelectedLabel(dateStr: string, todayStr: string): string {
   if (dateStr === todayStr) {
     return parseDateKey(dateStr).toLocaleDateString('en-US', {
       weekday: 'long',
-      month: 'long',
+      month: 'short',
       day: 'numeric',
     });
   }
@@ -55,13 +75,23 @@ function formatSelectedLabel(dateStr: string, todayStr: string): string {
   });
 }
 
+function RoutineIcon({ routine, color }: { routine: TimeOfDay; color: string }) {
+  if (routine === 'morning') return <SunriseIcon size={15} color={color} />;
+  if (routine === 'afternoon') return <SunIcon size={15} color={color} />;
+  if (routine === 'evening') return <SunsetIcon size={15} color={color} />;
+  return <SparklesIcon size={15} color={color} />;
+}
+
 export default function HomeScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
 
   const habits = useStore(s => s.habits);
   const logs = useStore(s => s.logs);
   const userName = useStore(s => s.userName);
   const habitCategories = useStore(s => s.habitCategories);
+  const habitRoutines = useStore(s => s.habitRoutines);
+  const habitSchedules = useStore(s => s.habitSchedules);
   const dailyReflections = useStore(s => s.dailyReflections);
   const focusSessions = useStore(s => s.focusSessions);
   const frozenDates = useStore(s => s.frozenDates);
@@ -77,14 +107,16 @@ export default function HomeScreen() {
   const todayStr = todayKey();
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [filter, setFilter] = useState<HabitFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | HabitCategory>('all');
+  const [showAllDays, setShowAllDays] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showNoteInput, setShowNoteInput] = useState(false);
+  const [showMoodPanel, setShowMoodPanel] = useState(false);
+  const [collapsedRoutines, setCollapsedRoutines] = useState<Record<string, boolean>>({});
   const [allDoneOverlay, setAllDoneOverlay] = useState(false);
   const [nudgeError, setNudgeError] = useState<string | null>(null);
 
   const reflection = dailyReflections[selectedDate];
   const isFrozen = frozenDates.includes(selectedDate);
+  const currentMoodMeta = MOOD_OPTIONS.find(m => m.key === reflection?.mood);
 
   const nudge = useMemo(
     () => aiInsights.find(i => i.type === 'nudge'),
@@ -94,9 +126,17 @@ export default function HomeScreen() {
   const logIndex = useMemo(() => buildLogIndex(logs), [logs]);
   const weekKeys = useMemo(() => recentDateKeys(7, todayStr), [todayStr]);
 
-  const { completedCount, topStreak, weekRate, dayLogs, streaks } = useMemo(() => {
+  const {
+    scheduledHabits,
+    completedCount,
+    topStreak,
+    weekRate,
+    dayLogs,
+    streaks,
+  } = useMemo(() => {
     const nextDayLogs = new Map<string, ReturnType<typeof logIndex.byHabitAndDate.get>>();
     const nextStreaks = new Map<string, number>();
+    const scheduled: typeof habits = [];
     let done = 0;
     let best = 0;
 
@@ -104,7 +144,12 @@ export default function HomeScreen() {
       const h = habits[i];
       const log = logIndex.byHabitAndDate.get(logCompositeKey(h.id, selectedDate));
       nextDayLogs.set(h.id, log);
-      if (log && log.completedCount >= h.targetCount) done++;
+
+      const isSched = isHabitScheduledOnDate(habitSchedules[h.id], selectedDate);
+      if (isSched) {
+        scheduled.push(h);
+        if (log && log.completedCount >= h.targetCount) done++;
+      }
 
       const streak = computeStreakFromSet(logIndex.completedByHabit.get(h.id), todayStr);
       nextStreaks.set(h.id, streak);
@@ -112,20 +157,22 @@ export default function HomeScreen() {
     }
 
     return {
+      scheduledHabits: scheduled,
       completedCount: done,
       topStreak: best,
       weekRate: computeAverageCompletion(habits, logIndex, 7, todayStr),
       dayLogs: nextDayLogs,
       streaks: nextStreaks,
     };
-  }, [habits, logIndex, selectedDate, todayStr]);
+  }, [habits, habitSchedules, logIndex, selectedDate, todayStr]);
 
   const focusMinutesToday = useMemo(
     () => focusSessions.filter(s => s.date === selectedDate).reduce((sum, s) => sum + s.minutes, 0),
     [focusSessions, selectedDate],
   );
 
-  const progress = habits.length > 0 ? completedCount / habits.length : 0;
+  const totalScheduled = scheduledHabits.length;
+  const progress = totalScheduled > 0 ? completedCount / totalScheduled : 0;
   const barAnim = useRef(new Animated.Value(progress)).current;
 
   useEffect(() => {
@@ -137,19 +184,33 @@ export default function HomeScreen() {
     }).start();
   }, [progress, barAnim]);
 
-  const filteredHabits = useMemo(() => {
+  const visibleHabits = useMemo(() => {
+    const base = showAllDays ? habits : scheduledHabits;
     const q = searchQuery.trim().toLowerCase();
-    return habits.filter(h => {
+    return base.filter(h => {
       if (q && !h.name.toLowerCase().includes(q)) return false;
-      if (categoryFilter !== 'all' && (habitCategories[h.id] ?? 'wellness') !== categoryFilter) {
-        return false;
-      }
       if (filter === 'all') return true;
       const log = dayLogs.get(h.id);
       const isDone = Boolean(log && log.completedCount >= h.targetCount);
       return filter === 'done' ? isDone : !isDone;
     });
-  }, [habits, dayLogs, filter, categoryFilter, searchQuery, habitCategories]);
+  }, [habits, scheduledHabits, showAllDays, searchQuery, filter, dayLogs]);
+
+  const routineGroups = useMemo(() => {
+    return TIME_OF_DAY_OPTIONS.map(opt => {
+      const items = visibleHabits.filter(h => (habitRoutines[h.id] ?? 'anytime') === opt.key);
+      let done = 0;
+      for (const h of items) {
+        const log = dayLogs.get(h.id);
+        if (log && log.completedCount >= h.targetCount) done++;
+      }
+      return { ...opt, items, done };
+    }).filter(g => g.items.length > 0);
+  }, [visibleHabits, habitRoutines, dayLogs]);
+
+  const toggleRoutineSection = useCallback((key: TimeOfDay) => {
+    setCollapsedRoutines(prev => ({ ...prev, [key]: !prev[key] }));
+  }, []);
 
   const handleGetNudge = useCallback(async () => {
     setNudgeError(null);
@@ -165,20 +226,23 @@ export default function HomeScreen() {
     (habitId: string) => {
       const result = logHabitForDate(habitId, selectedDate);
       if (result === 'completed' && selectedDate === todayStr) {
-        const { logs: updatedLogs, habits: currentHabits } = useStore.getState();
+        const { logs: updatedLogs, habits: currentHabits, habitSchedules: curSchedules } = useStore.getState();
         const nextIndex = buildLogIndex(updatedLogs);
+        let schedTotal = 0;
         let newCompleted = 0;
         for (let i = 0; i < currentHabits.length; i++) {
           const h = currentHabits[i];
+          if (!isHabitScheduledOnDate(curSchedules[h.id], todayStr)) continue;
+          schedTotal++;
           const log = nextIndex.byHabitAndDate.get(logCompositeKey(h.id, todayStr));
           if (log && log.completedCount >= h.targetCount) newCompleted++;
         }
-        if (currentHabits.length > 0 && newCompleted === currentHabits.length) {
+        if (schedTotal > 0 && newCompleted === schedTotal) {
           setTimeout(() => {
             setAllDoneOverlay(true);
             playAllDoneSound();
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          }, 600);
+          }, 500);
         }
       }
       return result;
@@ -224,72 +288,104 @@ export default function HomeScreen() {
   const isViewingToday = selectedDate === todayStr;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
       <ScrollView
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
       >
-        {/* Playful Header */}
+        {/* Editorial Header */}
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.greeting}>
-              {greeting()}{userName ? `, ${userName}` : ''} ☀️
+            <Text style={[styles.dateKicker, { color: colors.textMuted }]}>
+              {formatSelectedLabel(selectedDate, todayStr).toUpperCase()}
+              {!isViewingToday ? ' · BACKFILL' : ''}
             </Text>
-            <Text style={styles.date}>
-              {formatSelectedLabel(selectedDate, todayStr)}
-              {!isViewingToday ? ' · Backfilling' : ''}
-              {isFrozen ? ' · ❄️ Rest day' : ''}
+            <Text style={[styles.greeting, { color: colors.textPrimary }]} numberOfLines={1}>
+              {greeting()}{userName ? `, ${userName}` : ''}
             </Text>
           </View>
-          {!isViewingToday ? (
-            <TouchableOpacity
-              style={styles.todayPill}
-              onPress={() => setSelectedDate(todayStr)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.todayPillText}>Today</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={styles.focusShortcut}
-              onPress={() => router.push('/(tabs)/focus')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.focusShortcutText}>⏱ {focusMinutesToday}m</Text>
-            </TouchableOpacity>
-          )}
+
+          <View style={styles.headerActions}>
+            {!isViewingToday && (
+              <TouchableOpacity
+                style={[styles.todayPill, { backgroundColor: colors.surfaceMuted, borderColor: colors.borderStrong }]}
+                onPress={() => setSelectedDate(todayStr)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.todayPillText, { color: colors.textPrimary }]}>Today</Text>
+              </TouchableOpacity>
+            )}
+            {habits.length < MAX_HABITS && (
+              <TouchableOpacity
+                style={[styles.addBtn, { backgroundColor: colors.accent }]}
+                onPress={() => router.push('/habit-modal')}
+                activeOpacity={0.85}
+                accessibilityLabel="Add new habit"
+              >
+                <PlusIcon size={18} color={colors.textOnAccent} />
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
 
-        {/* Interactive 7-Day Week Strip */}
+        {isFrozen && (
+          <View style={[styles.freezeBanner, { backgroundColor: colors.skySoft, borderColor: colors.sky + '55' }]}>
+            <SnowflakeIcon size={14} color={colors.sky} />
+            <Text style={[styles.freezeBannerText, { color: colors.sky }]}>
+              Streak Freeze active for this day
+            </Text>
+          </View>
+        )}
+
+        {/* 7-Day Date Strip */}
         <View style={styles.weekStrip}>
           {weekKeys.map(dateKeyStr => {
             const d = parseDateKey(dateKeyStr);
             const isSelected = dateKeyStr === selectedDate;
             const isToday = dateKeyStr === todayStr;
             const dayFrozen = frozenDates.includes(dateKeyStr);
+            let dayTotal = 0;
             let dayDone = 0;
             for (let i = 0; i < habits.length; i++) {
+              if (!isHabitScheduledOnDate(habitSchedules[habits[i].id], dateKeyStr)) continue;
+              dayTotal++;
               const log = logIndex.byHabitAndDate.get(logCompositeKey(habits[i].id, dateKeyStr));
               if (log && log.completedCount >= habits[i].targetCount) dayDone++;
             }
-            const allDone = habits.length > 0 && dayDone === habits.length;
+            const allDone = dayTotal > 0 && dayDone === dayTotal;
             const someDone = dayDone > 0 && !allDone;
 
             return (
               <TouchableOpacity
                 key={dateKeyStr}
-                style={[styles.dayCell, isSelected && styles.dayCellSelected]}
+                style={[
+                  styles.dayCell,
+                  {
+                    backgroundColor: isSelected ? colors.accent : colors.card,
+                    borderColor: isSelected ? colors.accent : isToday ? colors.borderStrong : colors.border,
+                  },
+                ]}
                 onPress={() => setSelectedDate(dateKeyStr)}
                 activeOpacity={0.75}
               >
-                <Text style={[styles.dayLabel, isSelected && styles.dayLabelSelected]}>
+                <Text
+                  style={[
+                    styles.dayLabel,
+                    { color: isSelected ? colors.textOnAccent : colors.textSubtle },
+                  ]}
+                >
                   {WEEKDAY_SHORT[d.getDay()]}
                 </Text>
                 <Text
                   style={[
                     styles.dayNumber,
-                    isToday && !isSelected && styles.dayNumberToday,
-                    isSelected && styles.dayNumberSelected,
+                    {
+                      color: isSelected
+                        ? colors.textOnAccent
+                        : isToday
+                          ? colors.accent
+                          : colors.textPrimary,
+                    },
                   ]}
                 >
                   {d.getDate()}
@@ -297,9 +393,19 @@ export default function HomeScreen() {
                 <View
                   style={[
                     styles.dayDot,
-                    dayFrozen && { backgroundColor: Colors.sky },
-                    allDone && { backgroundColor: isSelected ? Colors.white : Colors.mint },
-                    someDone && { backgroundColor: isSelected ? '#FDE68A' : Colors.amber },
+                    {
+                      backgroundColor: dayFrozen
+                        ? colors.sky
+                        : allDone
+                          ? isSelected
+                            ? colors.textOnAccent
+                            : colors.accent
+                          : someDone
+                            ? colors.amber
+                            : isSelected
+                              ? 'rgba(255,255,255,0.45)'
+                              : colors.surfaceMuted,
+                    },
                   ]}
                 />
               </TouchableOpacity>
@@ -307,269 +413,396 @@ export default function HomeScreen() {
           })}
         </View>
 
-        {/* Hero Progress Card */}
-        <View style={styles.progressCard}>
-          <View style={styles.progressRow}>
-            <View style={{ flex: 1 }}>
-              <View style={styles.labelPill}>
-                <Text style={styles.progressLabel}>
-                  {isViewingToday ? "TODAY'S GOAL" : 'DAY PROGRESS'}
-                </Text>
-              </View>
-              <View style={styles.countRow}>
-                <Text style={styles.countBig}>{completedCount}</Text>
-                <Text style={styles.countOf}> / {habits.length} done</Text>
-              </View>
+        {/* Bento Summary Grid */}
+        <View style={styles.bentoGrid}>
+          {/* Left Hero Tile: Completion Ring */}
+          <View
+            style={[
+              styles.bentoHero,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.bentoHeroTop}>
+              <Text style={[styles.bentoKicker, { color: colors.textMuted }]}>
+                {isViewingToday ? 'DAILY GOAL' : 'DAY GOAL'}
+              </Text>
+              <Text style={[styles.bentoCount, { color: colors.textPrimary }]}>
+                {completedCount}
+                <Text style={[styles.bentoCountSub, { color: colors.textSubtle }]}>/{totalScheduled}</Text>
+              </Text>
             </View>
-            <ProgressRing
-              progress={progress}
-              size={76}
-              strokeWidth={8}
-              color={progress === 1 && habits.length > 0 ? Colors.mint : Colors.accent}
-              trackColor={Colors.white}
-              label={`${Math.round(progress * 100)}%`}
-              labelSize={16}
-            />
+
+            <View style={styles.heroRingWrap}>
+              <ProgressRing
+                progress={progress}
+                size={84}
+                strokeWidth={8}
+                color={progress === 1 && totalScheduled > 0 ? colors.mint : colors.accent}
+                trackColor={colors.surfaceMuted}
+                label={`${Math.round(progress * 100)}%`}
+                labelSize={17}
+              />
+            </View>
+
+            <View style={[styles.barBg, { backgroundColor: colors.surfaceMuted }]}>
+              <Animated.View
+                style={[
+                  styles.barFill,
+                  {
+                    backgroundColor: progress === 1 && totalScheduled > 0 ? colors.mint : colors.accent,
+                    width: barAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0%', '100%'],
+                      extrapolate: 'clamp',
+                    }),
+                  },
+                ]}
+              />
+            </View>
           </View>
 
-          <View style={styles.barBg}>
-            <Animated.View
+          {/* Right Stacked Bento Tiles */}
+          <View style={styles.bentoRightCol}>
+            {/* Top Mini Tile: Streak + 7d Rate */}
+            <View
               style={[
-                styles.barFill,
-                {
-                  backgroundColor: progress === 1 && habits.length > 0 ? Colors.mint : Colors.accent,
-                  width: barAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: ['0%', '100%'],
-                    extrapolate: 'clamp',
-                  }),
-                },
+                styles.bentoMini,
+                { backgroundColor: colors.card, borderColor: colors.border },
               ]}
-            />
-          </View>
+            >
+              <View style={styles.miniTopRow}>
+                <View style={[styles.miniIconBadge, { backgroundColor: colors.amberSoft }]}>
+                  <FlameIcon size={14} color={colors.amber} />
+                </View>
+                <Text style={[styles.bentoKicker, { color: colors.textMuted }]}>STREAK</Text>
+              </View>
+              <View style={styles.miniMetricRow}>
+                <Text style={[styles.miniBig, { color: colors.textPrimary }]}>{topStreak}d</Text>
+                <View style={[styles.ratePill, { backgroundColor: colors.mintSoft }]}>
+                  <Text style={[styles.ratePillText, { color: colors.mint }]}>{weekRate}% 7d</Text>
+                </View>
+              </View>
+            </View>
 
-          <View style={styles.metricsRow}>
-            <View style={[styles.metricPill, { backgroundColor: Colors.white }]}>
-              <Text style={styles.metricValue}>🔥 {topStreak}d</Text>
-              <Text style={styles.metricLabel}>Top streak</Text>
-            </View>
-            <View style={[styles.metricPill, { backgroundColor: Colors.white }]}>
-              <Text style={styles.metricValue}>📈 {weekRate}%</Text>
-              <Text style={styles.metricLabel}>7-day rate</Text>
-            </View>
-            <View style={[styles.metricPill, { backgroundColor: Colors.white }]}>
-              <Text style={styles.metricValue}>⏱ {focusMinutesToday}m</Text>
-              <Text style={styles.metricLabel}>Focused</Text>
+            {/* Bottom Mini Tile: Focus + Mood */}
+            <View style={styles.bentoSplitRow}>
+              <TouchableOpacity
+                style={[
+                  styles.bentoMicro,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                ]}
+                onPress={() => router.push('/(tabs)/focus')}
+                activeOpacity={0.8}
+              >
+                <FocusIcon size={15} color={colors.purple} />
+                <Text style={[styles.microValue, { color: colors.textPrimary }]}>{focusMinutesToday}m</Text>
+                <Text style={[styles.microLabel, { color: colors.textMuted }]}>Focus</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.bentoMicro,
+                  {
+                    backgroundColor: showMoodPanel ? colors.cardElevated : colors.card,
+                    borderColor: currentMoodMeta ? currentMoodMeta.color + '66' : colors.border,
+                  },
+                ]}
+                onPress={() => setShowMoodPanel(v => !v)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.microEmoji}>{currentMoodMeta ? currentMoodMeta.emoji : '◎'}</Text>
+                <Text style={[styles.microValue, { color: colors.textPrimary }]} numberOfLines={1}>
+                  {currentMoodMeta ? currentMoodMeta.label : 'Mood'}
+                </Text>
+                <Text style={[styles.microLabel, { color: colors.textMuted }]}>Check-in</Text>
+              </TouchableOpacity>
             </View>
           </View>
-
-          {completedCount === habits.length && habits.length > 0 && (
-            <Text style={styles.allDone}>
-              {isViewingToday ? 'Woohoo! Perfect day! 🎉' : 'Every habit crushed on this day! ✨'}
-            </Text>
-          )}
         </View>
 
-        {/* Daily Mood Check-in & Quick Note */}
-        <View style={styles.moodCard}>
-          <View style={styles.moodHeader}>
-            <Text style={styles.moodTitle}>How are you feeling?</Text>
-            <TouchableOpacity onPress={() => setShowNoteInput(v => !v)}>
-              <Text style={styles.noteToggle}>
-                {reflection?.note ? '📝 Edit note' : showNoteInput ? 'Hide note' : '+ Add note'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-          <View style={styles.moodRow}>
-            {MOOD_OPTIONS.map(m => {
-              const selected = reflection?.mood === m.key;
-              return (
-                <TouchableOpacity
-                  key={m.key}
-                  style={[
-                    styles.moodChip,
-                    selected && { backgroundColor: m.color + '22', borderColor: m.color },
-                  ]}
-                  onPress={() => {
-                    setDailyMood(selectedDate, m.key);
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  }}
-                >
-                  <Text style={styles.moodEmoji}>{m.emoji}</Text>
-                  <Text style={[styles.moodLabel, selected && { color: m.color }]}>{m.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          {(showNoteInput || Boolean(reflection?.note)) && (
+        {/* Expandable Mood & Reflection Panel */}
+        {showMoodPanel && (
+          <View style={[styles.bentoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.cardHeaderRow}>
+              <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Daily Check-in</Text>
+              <TouchableOpacity onPress={() => setShowMoodPanel(false)}>
+                <Text style={[styles.cardAction, { color: colors.textMuted }]}>Done</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.moodRow}>
+              {MOOD_OPTIONS.map(m => {
+                const selected = reflection?.mood === m.key;
+                return (
+                  <TouchableOpacity
+                    key={m.key}
+                    style={[
+                      styles.moodChip,
+                      {
+                        backgroundColor: selected ? m.color + '20' : colors.surfaceMuted,
+                        borderColor: selected ? m.color : colors.border,
+                      },
+                    ]}
+                    onPress={() => {
+                      setDailyMood(selectedDate, m.key);
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    }}
+                  >
+                    <Text style={styles.moodEmoji}>{m.emoji}</Text>
+                    <Text
+                      style={[
+                        styles.moodLabel,
+                        { color: selected ? m.color : colors.textMuted },
+                      ]}
+                    >
+                      {m.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
             <TextInput
-              style={styles.noteInput}
-              placeholder="Write a quick reflection or win for today..."
-              placeholderTextColor={Colors.textSubtle}
+              style={[
+                styles.noteInput,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+              placeholder="Capture a quick win or reflection..."
+              placeholderTextColor={colors.textSubtle}
               value={reflection?.note ?? ''}
               onChangeText={txt => setDailyNote(selectedDate, txt)}
               multiline
             />
-          )}
-        </View>
+          </View>
+        )}
 
-        {/* AI Coaching Nudge */}
+        {/* AI Coach Bento Strip */}
         {habits.length > 0 && (
-          <View style={styles.nudgeCard}>
-            <View style={styles.nudgeHeader}>
-              <Text style={styles.nudgeTitle}>✨ AI Coach</Text>
+          <View
+            style={[
+              styles.bentoCard,
+              { backgroundColor: colors.card, borderColor: colors.purple + '44' },
+            ]}
+          >
+            <View style={styles.cardHeaderRow}>
+              <View style={styles.aiTitleRow}>
+                <SparklesIcon size={15} color={colors.purple} />
+                <Text style={[styles.aiLabel, { color: colors.purple }]}>AI COACH</Text>
+              </View>
               <TouchableOpacity
                 onPress={handleGetNudge}
                 disabled={aiLoading}
-                style={styles.nudgeRefreshBtn}
+                style={[styles.aiRefreshBtn, { backgroundColor: colors.purpleSoft }]}
                 activeOpacity={0.8}
               >
                 {aiLoading ? (
-                  <ActivityIndicator size="small" color={Colors.purple} />
+                  <ActivityIndicator size="small" color={colors.purple} />
                 ) : (
-                  <Text style={styles.nudgeRefreshText}>{nudge ? 'Refresh ↻' : 'Get tip'}</Text>
+                  <Text style={[styles.aiRefreshText, { color: colors.purple }]}>
+                    {nudge ? 'Refresh' : 'Get tip'}
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>
             {nudgeError ? (
-              <Text style={styles.nudgeError}>{nudgeError}</Text>
+              <Text style={[styles.aiError, { color: colors.rose }]}>{nudgeError}</Text>
             ) : nudge ? (
-              <Text style={styles.nudgeContent}>{nudge.content}</Text>
+              <Text style={[styles.aiBody, { color: colors.textSecondary }]}>{nudge.content}</Text>
             ) : (
-              <Text style={styles.nudgePlaceholder}>
-                Tap "Get tip" for a cheerful nudge based on your streaks.
+              <Text style={[styles.aiPlaceholder, { color: colors.textMuted }]}>
+                Tap "Get tip" for a personalized nudge based on your streaks.
               </Text>
             )}
           </View>
         )}
 
-        {/* Habits Header */}
-        <View style={styles.sectionRow}>
-          <Text style={styles.sectionTitle}>Your Habits</Text>
-          <View style={styles.countBadge}>
-            <Text style={styles.habitCount}>{habits.length}/5</Text>
+        {/* Routines Header + Search + Filters */}
+        <View style={styles.sectionHeaderRow}>
+          <Text style={[styles.sectionHeading, { color: colors.textPrimary }]}>Routines</Text>
+          <View style={styles.sectionRight}>
+            <TouchableOpacity
+              style={[
+                styles.scheduleToggle,
+                {
+                  backgroundColor: showAllDays ? colors.accentSoft : colors.surfaceMuted,
+                  borderColor: showAllDays ? colors.accent : colors.border,
+                },
+              ]}
+              onPress={() => setShowAllDays(v => !v)}
+            >
+              <Text
+                style={[
+                  styles.scheduleToggleText,
+                  { color: showAllDays ? colors.accent : colors.textMuted },
+                ]}
+              >
+                {showAllDays ? 'All habits' : 'Scheduled'}
+              </Text>
+            </TouchableOpacity>
+            <View style={[styles.countPill, { backgroundColor: colors.surfaceMuted }]}>
+              <Text style={[styles.countPillText, { color: colors.textSecondary }]}>
+                {habits.length}/{MAX_HABITS}
+              </Text>
+            </View>
           </View>
         </View>
 
-        {/* Search & Filters */}
         {habits.length > 0 && (
           <>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="🔍 Search habits..."
-              placeholderTextColor={Colors.textSubtle}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
+            <View
+              style={[
+                styles.searchBox,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <SearchIcon size={15} color={colors.textSubtle} />
+              <TextInput
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+                placeholder="Search routines..."
+                placeholderTextColor={colors.textSubtle}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+            </View>
 
             <View style={styles.filterRow}>
               {(['all', 'remaining', 'done'] as HabitFilter[]).map(tab => {
                 const active = filter === tab;
+                const remainingCount = Math.max(0, totalScheduled - completedCount);
                 const label =
                   tab === 'all'
-                    ? `All (${habits.length})`
+                    ? `All (${showAllDays ? habits.length : totalScheduled})`
                     : tab === 'remaining'
-                      ? `Left (${habits.length - completedCount})`
+                      ? `Left (${remainingCount})`
                       : `Done (${completedCount})`;
                 return (
                   <TouchableOpacity
                     key={tab}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    style={[
+                      styles.filterChip,
+                      {
+                        backgroundColor: active ? colors.accent : colors.card,
+                        borderColor: active ? colors.accent : colors.border,
+                      },
+                    ]}
                     onPress={() => setFilter(tab)}
                     activeOpacity={0.75}
                   >
-                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        { color: active ? colors.textOnAccent : colors.textMuted },
+                      ]}
+                    >
                       {label}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
-
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catScroll}>
-              <TouchableOpacity
-                style={[styles.catChip, categoryFilter === 'all' && styles.catChipActive]}
-                onPress={() => setCategoryFilter('all')}
-              >
-                <Text style={[styles.catChipText, categoryFilter === 'all' && styles.catChipTextActive]}>
-                  🌈 All
-                </Text>
-              </TouchableOpacity>
-              {HABIT_CATEGORIES.map(c => {
-                const active = categoryFilter === c.key;
-                return (
-                  <TouchableOpacity
-                    key={c.key}
-                    style={[
-                      styles.catChip,
-                      active && { backgroundColor: c.color, borderColor: c.color },
-                    ]}
-                    onPress={() => setCategoryFilter(c.key)}
-                  >
-                    <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                      {c.emoji} {c.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
           </>
         )}
 
+        {/* Empty States */}
         {habits.length === 0 && (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyEmoji}>🌱</Text>
-            <Text style={styles.emptyTitle}>Fresh start!</Text>
-            <Text style={styles.emptyText}>Tap the coral + button to plant your first habit.</Text>
+          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>Build your daily stack</Text>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+              Tap + to pick a template or craft your first routine.
+            </Text>
+            <TouchableOpacity
+              style={[styles.emptyCta, { backgroundColor: colors.accent }]}
+              onPress={() => router.push('/habit-modal')}
+              activeOpacity={0.85}
+            >
+              <PlusIcon size={16} color={colors.textOnAccent} />
+              <Text style={[styles.emptyCtaText, { color: colors.textOnAccent }]}>Add First Habit</Text>
+            </TouchableOpacity>
           </View>
         )}
 
-        {habits.length > 0 && filteredHabits.length === 0 && (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyEmoji}>{filter === 'remaining' ? '🎉' : '🔎'}</Text>
-            <Text style={styles.emptyText}>
+        {habits.length > 0 && routineGroups.length === 0 && (
+          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+              {filter === 'remaining' ? 'All clear' : 'No matching routines'}
+            </Text>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
               {filter === 'remaining'
-                ? 'Everything is checked off!'
-                : 'No habits match your current filter.'}
+                ? 'Every scheduled habit is checked off.'
+                : 'Try switching filters or showing all habits.'}
             </Text>
           </View>
         )}
 
-        {filteredHabits.map(habit => (
-          <HabitCard
-            key={habit.id}
-            habit={habit}
-            log={dayLogs.get(habit.id)}
-            streak={streaks.get(habit.id) ?? 0}
-            category={habitCategories[habit.id]}
-            onLog={() => handleLog(habit.id)}
-            onUnlog={() => handleUnlog(habit.id)}
-            onFocus={() => handleFocus(habit.id)}
-            onEdit={() => handleEdit(habit.id)}
-            onLongPress={() => handleEdit(habit.id)}
-            onDelete={() => handleDelete(habit.id, habit.name)}
-          />
-        ))}
+        {/* Collapsible Time-of-Day Routine Sections */}
+        {routineGroups.map(group => {
+          const isCollapsed = Boolean(collapsedRoutines[group.key]);
+          const sectionColor =
+            group.key === 'morning'
+              ? colors.amber
+              : group.key === 'afternoon'
+                ? colors.sky
+                : group.key === 'evening'
+                  ? colors.purple
+                  : colors.accent;
 
-        <View style={{ height: 100 }} />
+          return (
+            <View key={group.key} style={styles.routineGroup}>
+              <TouchableOpacity
+                style={styles.routineHeader}
+                onPress={() => toggleRoutineSection(group.key)}
+                activeOpacity={0.75}
+              >
+                <View style={styles.routineHeaderLeft}>
+                  <View style={[styles.routineIconWrap, { backgroundColor: sectionColor + '1E' }]}>
+                    <RoutineIcon routine={group.key} color={sectionColor} />
+                  </View>
+                  <Text style={[styles.routineTitle, { color: colors.textPrimary }]}>{group.label}</Text>
+                  <View style={[styles.routineBadge, { backgroundColor: colors.surfaceMuted }]}>
+                    <Text style={[styles.routineBadgeText, { color: colors.textMuted }]}>
+                      {group.done}/{group.items.length}
+                    </Text>
+                  </View>
+                </View>
+                {isCollapsed ? (
+                  <ChevronRightIcon size={16} color={colors.textMuted} />
+                ) : (
+                  <ChevronDownIcon size={16} color={colors.textMuted} />
+                )}
+              </TouchableOpacity>
+
+              {!isCollapsed &&
+                group.items.map(habit => (
+                  <HabitCard
+                    key={habit.id}
+                    habit={habit}
+                    log={dayLogs.get(habit.id)}
+                    streak={streaks.get(habit.id) ?? 0}
+                    category={habitCategories[habit.id]}
+                    schedule={habitSchedules[habit.id]}
+                    isScheduledToday={isHabitScheduledOnDate(habitSchedules[habit.id], selectedDate)}
+                    onLog={() => handleLog(habit.id)}
+                    onUnlog={() => handleUnlog(habit.id)}
+                    onFocus={() => handleFocus(habit.id)}
+                    onEdit={() => handleEdit(habit.id)}
+                    onLongPress={() => handleEdit(habit.id)}
+                    onDelete={() => handleDelete(habit.id, habit.name)}
+                  />
+                ))}
+            </View>
+          );
+        })}
+
+        <View style={{ height: 112 }} />
       </ScrollView>
-
-      {habits.length < 5 && (
-        <TouchableOpacity
-          style={styles.fab}
-          onPress={() => router.push('/habit-modal')}
-          activeOpacity={0.85}
-          accessibilityLabel="Add new habit"
-        >
-          <Text style={styles.fabText}>+</Text>
-        </TouchableOpacity>
-      )}
 
       <CelebrationOverlay
         visible={allDoneOverlay}
-        title="All done today! 🎉"
-        subtitle="Every single habit checked off. You're glowing — keep that momentum rolling!"
-        buttonLabel="Woohoo!"
+        title="Perfect Day"
+        subtitle="Every scheduled habit completed. Keep your momentum locked in."
+        buttonLabel="Done"
         onDismiss={() => setAllDoneOverlay(false)}
       />
     </SafeAreaView>
@@ -579,51 +812,68 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
   container: {
     paddingHorizontal: Spacing.md,
-    paddingTop: Platform.OS === 'android' ? 16 : 8,
+    paddingTop: Platform.OS === 'android' ? 16 : 12,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: Spacing.md,
+    gap: 12,
+  },
+  dateKicker: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+    marginBottom: 2,
   },
   greeting: {
     fontSize: 25,
-    fontWeight: '900',
-    color: Colors.textPrimary,
-    letterSpacing: -0.6,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
-  date: {
-    fontSize: 13,
-    color: Colors.textMuted,
-    marginTop: 2,
-    fontWeight: '600',
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   todayPill: {
-    backgroundColor: Colors.accent,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   todayPillText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 12.5,
+    fontWeight: '600',
   },
-  focusShortcut: {
-    backgroundColor: Colors.lavenderSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+  addBtn: {
+    width: 38,
+    height: 38,
     borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.soft,
   },
-  focusShortcutText: {
-    color: Colors.purple,
+  freezeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    marginBottom: Spacing.sm + 4,
+  },
+  freezeBannerText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   weekStrip: {
     flexDirection: 'row',
@@ -634,354 +884,346 @@ const styles = StyleSheet.create({
   dayCell: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: Radii.md,
-    backgroundColor: Colors.card,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderWidth: 1,
     gap: 4,
   },
-  dayCellSelected: {
-    backgroundColor: Colors.textPrimary,
-    borderColor: Colors.textPrimary,
-  },
   dayLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSubtle,
-  },
-  dayLabelSelected: {
-    color: '#FDE68A',
+    fontSize: 11,
+    fontWeight: '600',
   },
   dayNumber: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  dayNumberToday: {
-    color: Colors.accentBright,
-  },
-  dayNumberSelected: {
-    color: Colors.white,
+    fontSize: 14.5,
+    fontWeight: '700',
   },
   dayDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: Colors.surfaceMuted,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
   },
-  progressCard: {
-    backgroundColor: Colors.peachSoft,
-    borderRadius: Radii.xl,
-    padding: Spacing.md,
+  bentoGrid: {
+    flexDirection: 'row',
+    gap: 10,
     marginBottom: Spacing.md,
+  },
+  bentoHero: {
+    flex: 1.08,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 14,
+    justifyContent: 'space-between',
     ...Shadows.card,
   },
-  progressRow: {
+  bentoHeroTop: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  labelPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: Colors.white,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: Radii.pill,
-    marginBottom: 6,
-  },
-  progressLabel: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: Colors.accentBright,
-    letterSpacing: 0.8,
-  },
-  countRow: {
-    flexDirection: 'row',
     alignItems: 'baseline',
   },
-  countBig: {
-    fontSize: 38,
-    fontWeight: '900',
-    color: Colors.textPrimary,
-    letterSpacing: -1.2,
+  bentoKicker: {
+    fontSize: 11,
+    fontWeight: '600',
+    letterSpacing: 0.4,
   },
-  countOf: {
+  bentoCount: {
     fontSize: 16,
     fontWeight: '700',
-    color: Colors.textSecondary,
+  },
+  bentoCountSub: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  heroRingWrap: {
+    alignItems: 'center',
+    marginVertical: 10,
   },
   barBg: {
-    height: 10,
-    backgroundColor: Colors.white,
+    height: 6,
     borderRadius: Radii.pill,
     overflow: 'hidden',
-    marginTop: Spacing.md,
   },
   barFill: {
     height: '100%',
     borderRadius: Radii.pill,
   },
-  metricsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: Spacing.md,
-  },
-  metricPill: {
+  bentoRightCol: {
     flex: 1,
-    borderRadius: Radii.md,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
-    alignItems: 'center',
+    gap: 10,
   },
-  metricValue: {
-    fontSize: 13,
-    fontWeight: '900',
-    color: Colors.textPrimary,
-  },
-  metricLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  allDone: {
-    marginTop: Spacing.sm + 4,
-    textAlign: 'center',
-    fontSize: 13,
-    fontWeight: '800',
-    color: Colors.mint,
-  },
-  moodCard: {
-    backgroundColor: Colors.card,
+  bentoMini: {
     borderRadius: Radii.lg,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    padding: Spacing.md,
+    borderWidth: 1,
+    padding: 13,
+    gap: 8,
+    ...Shadows.card,
+  },
+  miniTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  miniIconBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniMetricRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  miniBig: {
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+  },
+  ratePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  ratePillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  bentoSplitRow: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  bentoMicro: {
+    flex: 1,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    ...Shadows.card,
+  },
+  microEmoji: {
+    fontSize: 15,
+  },
+  microValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  microLabel: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  bentoCard: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: 14,
     marginBottom: Spacing.md,
     ...Shadows.card,
   },
-  moodHeader: {
+  cardHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 10,
   },
-  moodTitle: {
+  cardTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: Colors.textPrimary,
   },
-  noteToggle: {
+  cardAction: {
     fontSize: 12,
-    fontWeight: '800',
-    color: Colors.purple,
+    fontWeight: '700',
   },
   moodRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     gap: 6,
   },
   moodChip: {
     flex: 1,
     alignItems: 'center',
     paddingVertical: 8,
-    borderRadius: Radii.md,
-    backgroundColor: Colors.surfaceMuted,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    gap: 2,
   },
   moodEmoji: {
-    fontSize: 20,
+    fontSize: 18,
   },
   moodLabel: {
     fontSize: 10,
     fontWeight: '700',
-    color: Colors.textMuted,
-    marginTop: 2,
   },
   noteInput: {
-    backgroundColor: Colors.bg,
-    borderRadius: Radii.md,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: Colors.textPrimary,
     marginTop: 10,
-    minHeight: 46,
-  },
-  nudgeCard: {
-    backgroundColor: Colors.lavenderSoft,
-    borderRadius: Radii.lg,
-    padding: Spacing.md,
-    marginBottom: Spacing.lg,
-  },
-  nudgeHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  nudgeTitle: {
-    fontSize: 13,
-    fontWeight: '900',
-    color: Colors.purple,
-    letterSpacing: 0.3,
-  },
-  nudgeRefreshBtn: {
-    backgroundColor: Colors.white,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
     paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: Radii.pill,
-    minWidth: 68,
-    alignItems: 'center',
+    paddingVertical: 9,
+    fontSize: 13,
+    minHeight: 54,
   },
-  nudgeRefreshText: {
-    color: Colors.purple,
-    fontSize: 12,
+  aiTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  aiLabel: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+  },
+  aiRefreshBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  aiRefreshText: {
+    fontSize: 11,
     fontWeight: '800',
   },
-  nudgeContent: {
-    fontSize: 14,
-    color: Colors.textPrimary,
+  aiBody: {
+    fontSize: 13.5,
     lineHeight: 20,
-    fontWeight: '500',
   },
-  nudgePlaceholder: {
+  aiPlaceholder: {
     fontSize: 13,
-    color: Colors.textSecondary,
     lineHeight: 19,
   },
-  nudgeError: {
+  aiError: {
     fontSize: 13,
-    color: Colors.rose,
-    fontWeight: '600',
   },
-  sectionRow: {
+  sectionHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.sm,
+    justifyContent: 'space-between',
+    marginBottom: 10,
   },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: Colors.textPrimary,
-    letterSpacing: -0.4,
+  sectionHeading: {
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
-  countBadge: {
-    backgroundColor: Colors.butterSoft,
+  sectionRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  scheduleToggle: {
     paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  scheduleToggleText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  countPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: Radii.pill,
   },
-  habitCount: {
-    fontSize: 12,
+  countPillText: {
+    fontSize: 11,
     fontWeight: '800',
-    color: Colors.amber,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    height: 42,
+    marginBottom: 10,
   },
   searchInput: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.pill,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    flex: 1,
     fontSize: 14,
-    color: Colors.textPrimary,
-    marginBottom: 10,
+    fontWeight: '600',
   },
   filterRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 10,
+    marginBottom: Spacing.md,
   },
   filterChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
+    flex: 1,
+    paddingVertical: 8,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.card,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-  },
-  filterChipActive: {
-    backgroundColor: Colors.textPrimary,
-    borderColor: Colors.textPrimary,
+    borderWidth: 1,
+    alignItems: 'center',
   },
   filterChipText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textSecondary,
+    fontWeight: '800',
   },
-  filterChipTextActive: {
-    color: Colors.white,
-  },
-  catScroll: {
-    marginBottom: Spacing.md,
-  },
-  catChip: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.pill,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginRight: 8,
-  },
-  catChipActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
-  },
-  catChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  catChipTextActive: {
-    color: Colors.white,
-  },
-  emptyState: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.xl,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    padding: Spacing.xl,
+  emptyCard: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: Spacing.lg,
     alignItems: 'center',
-    marginVertical: Spacing.sm,
-  },
-  emptyEmoji: {
-    fontSize: 42,
-    marginBottom: Spacing.sm,
+    gap: 8,
+    marginTop: 6,
   },
   emptyTitle: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: Colors.textPrimary,
-    marginBottom: 4,
+    fontSize: 16,
+    fontWeight: '800',
   },
   emptyText: {
-    fontSize: 14,
-    color: Colors.textMuted,
+    fontSize: 13,
     textAlign: 'center',
+    lineHeight: 19,
   },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 18,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: Colors.accent,
+  emptyCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: Radii.pill,
+    marginTop: 6,
+  },
+  emptyCtaText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  routineGroup: {
+    marginBottom: 12,
+  },
+  routineHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    marginBottom: 4,
+  },
+  routineHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  routineIconWrap: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadows.soft,
   },
-  fabText: {
-    color: Colors.white,
-    fontSize: 32,
+  routineTitle: {
+    fontSize: 14.5,
     fontWeight: '600',
-    lineHeight: 34,
+    letterSpacing: -0.1,
+  },
+  routineBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  routineBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
 });

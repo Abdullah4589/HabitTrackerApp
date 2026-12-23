@@ -11,18 +11,25 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useStore } from '../../src/store';
-import { Colors, Radii, Shadows, Spacing } from '../../src/theme';
+import { Radii, Spacing } from '../../src/theme';
+import { useTheme } from '../../src/useTheme';
 import ProgressRing from '../../src/components/ProgressRing';
 import CelebrationOverlay from '../../src/components/CelebrationOverlay';
+import { PauseIcon, PlayIcon, ResetIcon } from '../../src/components/Icons';
 import { playChime } from '../../src/sound';
 import { todayKey } from '../../src/date';
 
+type TimerMode = 'single' | 'pomodoro';
+type PomodoroPhase = 'work' | 'short_break' | 'long_break';
+
 const PRESETS = [
-  { label: 'Quick', minutes: 5, emoji: '⚡', color: '#F59E0B' },
-  { label: 'Sprint', minutes: 15, emoji: '🚀', color: '#0EA5E9' },
-  { label: 'Pomodoro', minutes: 25, emoji: '🍅', color: '#FF6B6B' },
-  { label: 'Deep', minutes: 45, emoji: '🧠', color: '#8B5CF6' },
+  { label: '5m', minutes: 5 },
+  { label: '15m', minutes: 15 },
+  { label: '25m', minutes: 25 },
+  { label: '45m', minutes: 45 },
 ];
+
+const BREAK_OPTIONS = [5, 10, 15];
 
 function formatClock(totalSeconds: number): string {
   const m = Math.floor(totalSeconds / 60);
@@ -31,25 +38,45 @@ function formatClock(totalSeconds: number): string {
 }
 
 export default function FocusScreen() {
+  const { colors } = useTheme();
   const { habitId: paramHabitId } = useLocalSearchParams<{ habitId?: string }>();
   const habits = useStore(s => s.habits);
   const focusSessions = useStore(s => s.focusSessions);
   const logFocusSession = useStore(s => s.logFocusSession);
 
-  const [presetIndex, setPresetIndex] = useState(2); // 25m default
+  const [mode, setMode] = useState<TimerMode>('pomodoro');
+  const [phase, setPhase] = useState<PomodoroPhase>('work');
+  const [completedCycles, setCompletedCycles] = useState(0);
+  const [workMinutes, setWorkMinutes] = useState(25);
+  const [breakMinutes, setBreakMinutes] = useState(5);
+  const [showCustomPicker, setShowCustomPicker] = useState(false);
+
   const [selectedHabitId, setSelectedHabitId] = useState<string | undefined>(paramHabitId);
-  const [remainingSec, setRemainingSec] = useState(PRESETS[2].minutes * 60);
+  const [remainingSec, setRemainingSec] = useState(25 * 60);
   const [isRunning, setIsRunning] = useState(false);
-  const [showDone, setShowDone] = useState(false);
+  const [doneBanner, setDoneBanner] = useState<{ title: string; subtitle: string } | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (paramHabitId) setSelectedHabitId(paramHabitId);
   }, [paramHabitId]);
 
-  const preset = PRESETS[presetIndex];
-  const totalSec = preset.minutes * 60;
+  const activeDurationMinutes =
+    mode === 'single' || phase === 'work'
+      ? workMinutes
+      : phase === 'long_break'
+        ? breakMinutes * 2
+        : breakMinutes;
+
+  const totalSec = activeDurationMinutes * 60;
   const elapsedRatio = totalSec > 0 ? (totalSec - remainingSec) / totalSec : 0;
+
+  const ringColor =
+    phase === 'work' || mode === 'single'
+      ? colors.accent
+      : phase === 'long_break'
+        ? colors.purple
+        : colors.sky;
 
   useEffect(() => {
     if (!isRunning) {
@@ -61,12 +88,34 @@ export default function FocusScreen() {
       setRemainingSec(prev => {
         if (prev <= 1) {
           if (intervalRef.current) clearInterval(intervalRef.current);
-          setIsRunning(false);
-          logFocusSession(preset.minutes, selectedHabitId);
           playChime();
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          setShowDone(true);
-          return 0;
+
+          if (mode === 'single') {
+            setIsRunning(false);
+            logFocusSession(workMinutes, selectedHabitId);
+            setDoneBanner({
+              title: 'Focus Complete',
+              subtitle: `Logged ${workMinutes} minutes of focused work.`,
+            });
+            return 0;
+          }
+
+          // Pomodoro auto-cycle transition
+          if (phase === 'work') {
+            logFocusSession(workMinutes, selectedHabitId);
+            const nextCycles = completedCycles + 1;
+            setCompletedCycles(nextCycles);
+            const isLong = nextCycles % 4 === 0;
+            const nextPhase: PomodoroPhase = isLong ? 'long_break' : 'short_break';
+            const nextMins = isLong ? breakMinutes * 2 : breakMinutes;
+            setPhase(nextPhase);
+            return nextMins * 60;
+          } else {
+            // Break finished -> back to work
+            setPhase('work');
+            return workMinutes * 60;
+          }
         }
         return prev - 1;
       });
@@ -75,13 +124,32 @@ export default function FocusScreen() {
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [isRunning, preset.minutes, selectedHabitId, logFocusSession]);
+  }, [isRunning, mode, phase, workMinutes, breakMinutes, completedCycles, selectedHabitId, logFocusSession]);
 
-  const handleSelectPreset = (idx: number) => {
+  const applyWorkDuration = (mins: number) => {
+    const clamped = Math.max(1, Math.min(120, mins));
     setIsRunning(false);
-    setPresetIndex(idx);
-    setRemainingSec(PRESETS[idx].minutes * 60);
+    setWorkMinutes(clamped);
+    if (phase === 'work' || mode === 'single') {
+      setRemainingSec(clamped * 60);
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const applyBreakDuration = (mins: number) => {
+    setIsRunning(false);
+    setBreakMinutes(mins);
+    if (mode === 'pomodoro' && phase !== 'work') {
+      setRemainingSec((phase === 'long_break' ? mins * 2 : mins) * 60);
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const switchMode = (next: TimerMode) => {
+    setIsRunning(false);
+    setMode(next);
+    setPhase('work');
+    setRemainingSec(workMinutes * 60);
   };
 
   const handleToggle = () => {
@@ -94,18 +162,37 @@ export default function FocusScreen() {
 
   const handleReset = () => {
     setIsRunning(false);
-    setRemainingSec(totalSec);
+    setPhase('work');
+    setRemainingSec(workMinutes * 60);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const handleSkipPhase = () => {
+    setIsRunning(false);
+    if (phase === 'work') {
+      const nextIsLong = (completedCycles + 1) % 4 === 0;
+      setPhase(nextIsLong ? 'long_break' : 'short_break');
+      setRemainingSec((nextIsLong ? breakMinutes * 2 : breakMinutes) * 60);
+    } else {
+      setPhase('work');
+      setRemainingSec(workMinutes * 60);
+    }
   };
 
   const handleFinishEarly = () => {
     const completedMins = Math.max(1, Math.round((totalSec - remainingSec) / 60));
     setIsRunning(false);
-    logFocusSession(completedMins, selectedHabitId);
+    if (phase === 'work' || mode === 'single') {
+      logFocusSession(completedMins, selectedHabitId);
+      setDoneBanner({
+        title: 'Session Logged',
+        subtitle: `Saved ${completedMins} focus minutes to your daily total.`,
+      });
+    }
+    setPhase('work');
+    setRemainingSec(workMinutes * 60);
     playChime();
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setShowDone(true);
-    setRemainingSec(totalSec);
   };
 
   const todayStr = todayKey();
@@ -126,109 +213,292 @@ export default function FocusScreen() {
   const habitMap = useMemo(() => new Map(habits.map(h => [h.id, h])), [habits]);
   const linkedHabit = selectedHabitId ? habitMap.get(selectedHabitId) : undefined;
 
+  const phaseLabel =
+    mode === 'single'
+      ? 'DEEP FOCUS'
+      : phase === 'work'
+        ? `WORK · ROUND ${(completedCycles % 4) + 1}/4`
+        : phase === 'long_break'
+          ? 'LONG BREAK'
+          : 'SHORT BREAK';
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Text style={styles.title}>Focus Timer ⏱</Text>
-          <Text style={styles.subtitle}>Stay present, earn bonus focus minutes.</Text>
+          <Text style={[styles.kicker, { color: colors.textMuted }]}>DEEP WORK ENGINE</Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Focus Timer</Text>
         </View>
 
-        {/* Stats pills */}
+        {/* Bento Metrics Strip */}
         <View style={styles.statsRow}>
-          <View style={[styles.statCard, { backgroundColor: Colors.lavenderSoft }]}>
-            <Text style={[styles.statValue, { color: Colors.purple }]}>{todayMinutes}m</Text>
-            <Text style={styles.statLabel}>Today</Text>
+          <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.statValue, { color: colors.accent }]}>{todayMinutes}m</Text>
+            <Text style={[styles.statLabel, { color: colors.textMuted }]}>TODAY</Text>
           </View>
-          <View style={[styles.statCard, { backgroundColor: Colors.peachSoft }]}>
-            <Text style={[styles.statValue, { color: Colors.accentBright }]}>{todayCount}</Text>
-            <Text style={styles.statLabel}>Sessions</Text>
+          <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.statValue, { color: colors.purple }]}>{todayCount}</Text>
+            <Text style={[styles.statLabel, { color: colors.textMuted }]}>SESSIONS</Text>
           </View>
-          <View style={[styles.statCard, { backgroundColor: Colors.skySoft }]}>
-            <Text style={[styles.statValue, { color: Colors.sky }]}>{totalMinutes}m</Text>
-            <Text style={styles.statLabel}>All Time</Text>
+          <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.statValue, { color: colors.sky }]}>{totalMinutes}m</Text>
+            <Text style={[styles.statLabel, { color: colors.textMuted }]}>ALL TIME</Text>
           </View>
         </View>
 
-        {/* Main Timer Card */}
-        <View style={styles.timerCard}>
+        {/* Mode Segmented Toggle */}
+        <View style={[styles.modeBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {([
+            { key: 'pomodoro', label: 'Pomodoro Cycle' },
+            { key: 'single', label: 'Single Timer' },
+          ] as const).map(item => {
+            const active = mode === item.key;
+            return (
+              <TouchableOpacity
+                key={item.key}
+                style={[
+                  styles.modeBtn,
+                  active && { backgroundColor: colors.accent },
+                ]}
+                onPress={() => switchMode(item.key)}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.modeBtnText,
+                    { color: active ? colors.textOnAccent : colors.textMuted },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* Main Bento Timer Card */}
+        <View style={[styles.timerCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {/* Phase Badge + Pomodoro Cycle Dots */}
+          <View style={styles.phaseRow}>
+            <View style={[styles.phasePill, { backgroundColor: ringColor + '20', borderColor: ringColor + '55' }]}>
+              <Text style={[styles.phasePillText, { color: ringColor }]}>{phaseLabel}</Text>
+            </View>
+            {mode === 'pomodoro' && (
+              <View style={styles.cycleDots}>
+                {[0, 1, 2, 3].map(i => {
+                  const filled = i < (completedCycles % 4);
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        styles.cycleDot,
+                        {
+                          backgroundColor: filled ? colors.accent : colors.surfaceMuted,
+                          borderColor: filled ? colors.accent : colors.borderStrong,
+                        },
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+            )}
+          </View>
+
+          {/* Duration Presets + Custom Toggle */}
           <View style={styles.presetRow}>
-            {PRESETS.map((p, idx) => {
-              const active = idx === presetIndex;
+            {PRESETS.map(p => {
+              const active = !showCustomPicker && workMinutes === p.minutes;
               return (
                 <TouchableOpacity
                   key={p.label}
                   style={[
                     styles.presetChip,
-                    active && { backgroundColor: p.color, borderColor: p.color },
+                    {
+                      backgroundColor: active ? colors.accent : colors.surfaceMuted,
+                      borderColor: active ? colors.accent : colors.border,
+                    },
                   ]}
-                  onPress={() => handleSelectPreset(idx)}
-                  activeOpacity={0.8}
+                  onPress={() => {
+                    setShowCustomPicker(false);
+                    applyWorkDuration(p.minutes);
+                  }}
                 >
-                  <Text style={[styles.presetText, active && styles.presetTextActive]}>
-                    {p.emoji} {p.minutes}m
+                  <Text
+                    style={[
+                      styles.presetText,
+                      { color: active ? colors.textOnAccent : colors.textSecondary },
+                    ]}
+                  >
+                    {p.label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
+            <TouchableOpacity
+              style={[
+                styles.presetChip,
+                {
+                  backgroundColor: showCustomPicker ? colors.purple : colors.surfaceMuted,
+                  borderColor: showCustomPicker ? colors.purple : colors.border,
+                },
+              ]}
+              onPress={() => setShowCustomPicker(v => !v)}
+            >
+              <Text
+                style={[
+                  styles.presetText,
+                  { color: showCustomPicker ? colors.white : colors.textSecondary },
+                ]}
+              >
+                Custom
+              </Text>
+            </TouchableOpacity>
           </View>
 
+          {/* Custom Duration Picker Panel */}
+          {showCustomPicker && (
+            <View style={[styles.customPanel, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
+              <Text style={[styles.customTitle, { color: colors.textMuted }]}>
+                WORK DURATION: {workMinutes} MIN
+              </Text>
+              <View style={styles.customBtnRow}>
+                {[-5, -1, 1, 5].map(delta => (
+                  <TouchableOpacity
+                    key={delta}
+                    style={[styles.customStepBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
+                    onPress={() => applyWorkDuration(workMinutes + delta)}
+                  >
+                    <Text style={[styles.customStepText, { color: colors.textPrimary }]}>
+                      {delta > 0 ? `+${delta}m` : `${delta}m`}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {mode === 'pomodoro' && (
+                <>
+                  <Text style={[styles.customTitle, { color: colors.textMuted, marginTop: 10 }]}>
+                    SHORT BREAK (LONG = 2×)
+                  </Text>
+                  <View style={styles.customBtnRow}>
+                    {BREAK_OPTIONS.map(b => {
+                      const active = breakMinutes === b;
+                      return (
+                        <TouchableOpacity
+                          key={b}
+                          style={[
+                            styles.customStepBtn,
+                            {
+                              backgroundColor: active ? colors.sky : colors.card,
+                              borderColor: active ? colors.sky : colors.border,
+                            },
+                          ]}
+                          onPress={() => applyBreakDuration(b)}
+                        >
+                          <Text
+                            style={[
+                              styles.customStepText,
+                              { color: active ? colors.textOnAccent : colors.textPrimary },
+                            ]}
+                          >
+                            {b}m
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
+            </View>
+          )}
+
+          {/* Progress Ring Clock */}
           <View style={styles.ringWrap}>
             <ProgressRing
               progress={elapsedRatio}
-              size={220}
-              strokeWidth={14}
-              color={preset.color}
-              trackColor={preset.color + '20'}
+              size={224}
+              strokeWidth={12}
+              color={ringColor}
+              trackColor={colors.surfaceMuted}
               label={formatClock(remainingSec)}
               labelSize={44}
             />
-            <Text style={styles.ringSub}>
-              {isRunning
-                ? linkedHabit
-                  ? `Focusing on ${linkedHabit.icon} ${linkedHabit.name}`
-                  : `${preset.label} session in progress...`
-                : `${preset.emoji} ${preset.label} · ${preset.minutes} min`}
+            <Text style={[styles.ringSub, { color: colors.textMuted }]}>
+              {linkedHabit
+                ? `Linked: ${linkedHabit.icon} ${linkedHabit.name}`
+                : mode === 'pomodoro'
+                  ? `${workMinutes}m work · ${breakMinutes}m break`
+                  : `${workMinutes} min focus session`}
             </Text>
           </View>
 
+          {/* Controls */}
           <View style={styles.controlsRow}>
-            <TouchableOpacity style={styles.secondaryBtn} onPress={handleReset} activeOpacity={0.8}>
-              <Text style={styles.secondaryBtnText}>↺ Reset</Text>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+              onPress={handleReset}
+              activeOpacity={0.8}
+            >
+              <ResetIcon size={17} color={colors.textPrimary} />
+              <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>Reset</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: preset.color }]}
+              style={[styles.primaryBtn, { backgroundColor: ringColor }]}
               onPress={handleToggle}
               activeOpacity={0.85}
             >
-              <Text style={styles.primaryBtnText}>
-                {isRunning ? '⏸ Pause' : remainingSec === 0 ? '↺ Restart' : '▶ Start'}
+              {isRunning ? (
+                <PauseIcon size={17} color={colors.textOnAccent} />
+              ) : (
+                <PlayIcon size={17} color={colors.textOnAccent} />
+              )}
+              <Text style={[styles.primaryBtnText, { color: colors.textOnAccent }]}>
+                {isRunning ? 'Pause' : remainingSec === 0 ? 'Restart' : 'Start'}
               </Text>
             </TouchableOpacity>
           </View>
 
-          {remainingSec < totalSec && remainingSec > 0 && (
-            <TouchableOpacity style={styles.completeEarlyBtn} onPress={handleFinishEarly}>
-              <Text style={[styles.completeEarlyText, { color: preset.color }]}>
-                ✓ Log completed time early
-              </Text>
-            </TouchableOpacity>
-          )}
+          <View style={styles.subActionsRow}>
+            {mode === 'pomodoro' && (
+              <TouchableOpacity style={styles.textActionBtn} onPress={handleSkipPhase}>
+                <Text style={[styles.textActionLabel, { color: colors.textMuted }]}>
+                  Skip to {phase === 'work' ? 'break' : 'work'} →
+                </Text>
+              </TouchableOpacity>
+            )}
+            {remainingSec < totalSec && remainingSec > 0 && (phase === 'work' || mode === 'single') && (
+              <TouchableOpacity style={styles.textActionBtn} onPress={handleFinishEarly}>
+                <Text style={[styles.textActionLabel, { color: colors.accent }]}>
+                  Log early ✓
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
 
         {/* Link to Habit */}
         {habits.length > 0 && (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Link to a Habit</Text>
-            <Text style={styles.sectionSub}>Optional — tag your session to track what you practiced.</Text>
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Link Habit</Text>
             <View style={styles.chipWrap}>
               <TouchableOpacity
-                style={[styles.habitChip, !selectedHabitId && styles.habitChipActive]}
+                style={[
+                  styles.habitChip,
+                  {
+                    backgroundColor: !selectedHabitId ? colors.accent : colors.surfaceMuted,
+                    borderColor: !selectedHabitId ? colors.accent : colors.border,
+                  },
+                ]}
                 onPress={() => setSelectedHabitId(undefined)}
               >
-                <Text style={[styles.habitChipText, !selectedHabitId && styles.habitChipTextActive]}>
-                  ✨ General
+                <Text
+                  style={[
+                    styles.habitChipText,
+                    { color: !selectedHabitId ? colors.textOnAccent : colors.textSecondary },
+                  ]}
+                >
+                  General
                 </Text>
               </TouchableOpacity>
               {habits.map(h => {
@@ -238,11 +508,19 @@ export default function FocusScreen() {
                     key={h.id}
                     style={[
                       styles.habitChip,
-                      active && { backgroundColor: h.color, borderColor: h.color },
+                      {
+                        backgroundColor: active ? h.color : colors.surfaceMuted,
+                        borderColor: active ? h.color : colors.border,
+                      },
                     ]}
                     onPress={() => setSelectedHabitId(h.id)}
                   >
-                    <Text style={[styles.habitChipText, active && styles.habitChipTextActive]}>
+                    <Text
+                      style={[
+                        styles.habitChipText,
+                        { color: active ? colors.textOnAccent : colors.textSecondary },
+                      ]}
+                    >
                       {h.icon} {h.name}
                     </Text>
                   </TouchableOpacity>
@@ -252,25 +530,33 @@ export default function FocusScreen() {
           </View>
         )}
 
-        {/* Recent sessions */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Recent Focus Sessions</Text>
+        {/* Recent Focus Sessions */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Recent Sessions</Text>
           {focusSessions.length === 0 ? (
-            <Text style={styles.emptyText}>Start your first focus session above! 🌱</Text>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+              Complete a focus block to see it logged here.
+            </Text>
           ) : (
             focusSessions.slice(0, 6).map(s => {
               const h = s.habitId ? habitMap.get(s.habitId) : undefined;
               return (
-                <View key={s.id} style={styles.sessionRow}>
-                  <Text style={styles.sessionEmoji}>{h?.icon ?? '⏱'}</Text>
+                <View key={s.id} style={[styles.sessionRow, { borderBottomColor: colors.border }]}>
+                  <Text style={styles.sessionEmoji}>{h?.icon ?? '◎'}</Text>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.sessionName}>{h?.name ?? 'General Focus'}</Text>
-                    <Text style={styles.sessionMeta}>
-                      {s.date} · {new Date(s.completedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                    <Text style={[styles.sessionName, { color: colors.textPrimary }]}>
+                      {h?.name ?? 'General Focus'}
+                    </Text>
+                    <Text style={[styles.sessionMeta, { color: colors.textMuted }]}>
+                      {s.date} ·{' '}
+                      {new Date(s.completedAt).toLocaleTimeString('en-US', {
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
                     </Text>
                   </View>
-                  <View style={styles.minBadge}>
-                    <Text style={styles.minBadgeText}>{s.minutes}m</Text>
+                  <View style={[styles.minBadge, { backgroundColor: colors.purpleSoft }]}>
+                    <Text style={[styles.minBadgeText, { color: colors.purple }]}>{s.minutes}m</Text>
                   </View>
                 </View>
               );
@@ -278,15 +564,15 @@ export default function FocusScreen() {
           )}
         </View>
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: 112 }} />
       </ScrollView>
 
       <CelebrationOverlay
-        visible={showDone}
-        title="Focus Complete!"
-        subtitle={`Awesome job completing your focus session! Take a quick stretch & sip some water.`}
-        buttonLabel="Nice!"
-        onDismiss={() => setShowDone(false)}
+        visible={Boolean(doneBanner)}
+        title={doneBanner?.title ?? 'Focus Complete'}
+        subtitle={doneBanner?.subtitle ?? ''}
+        buttonLabel="Nice"
+        onDismiss={() => setDoneBanner(null)}
       />
     </SafeAreaView>
   );
@@ -295,7 +581,6 @@ export default function FocusScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: Colors.bg,
   },
   container: {
     paddingHorizontal: Spacing.md,
@@ -304,136 +589,202 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: Spacing.md,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: Colors.textPrimary,
-    letterSpacing: -0.6,
+  kicker: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 2,
   },
-  subtitle: {
-    fontSize: 13,
-    color: Colors.textMuted,
-    fontWeight: '600',
-    marginTop: 2,
+  title: {
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -0.7,
   },
   statsRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: Spacing.md,
+    marginBottom: 12,
   },
   statCard: {
     flex: 1,
-    borderRadius: Radii.md,
-    paddingVertical: 14,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    paddingVertical: 13,
     alignItems: 'center',
   },
   statValue: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '900',
+    letterSpacing: -0.4,
   },
   statLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.7,
     marginTop: 2,
   },
+  modeBar: {
+    flexDirection: 'row',
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    padding: 4,
+    marginBottom: 12,
+  },
+  modeBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+  },
+  modeBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
   timerCard: {
-    backgroundColor: Colors.card,
     borderRadius: Radii.xl,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderWidth: 1,
     padding: Spacing.md,
     alignItems: 'center',
     marginBottom: Spacing.md,
-    ...Shadows.card,
+  },
+  phaseRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  phasePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  phasePillText: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  cycleDots: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  cycleDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1,
   },
   presetRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: Spacing.lg,
+    gap: 6,
+    marginBottom: 14,
+    width: '100%',
   },
   presetChip: {
-    backgroundColor: Colors.surfaceMuted,
+    flex: 1,
     borderRadius: Radii.pill,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    paddingHorizontal: 11,
+    borderWidth: 1,
     paddingVertical: 7,
+    alignItems: 'center',
   },
   presetText: {
     fontSize: 12,
     fontWeight: '800',
-    color: Colors.textSecondary,
   },
-  presetTextActive: {
-    color: Colors.white,
+  customPanel: {
+    width: '100%',
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 14,
+  },
+  customTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginBottom: 8,
+  },
+  customBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  customStepBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  customStepText: {
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   ringWrap: {
     alignItems: 'center',
-    marginBottom: Spacing.lg,
-    gap: 12,
+    marginVertical: 10,
+    gap: 10,
   },
   ringSub: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: Colors.textMuted,
   },
   controlsRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     width: '100%',
+    marginTop: 10,
   },
   secondaryBtn: {
     flex: 1,
-    backgroundColor: Colors.surfaceMuted,
+    flexDirection: 'row',
+    gap: 6,
     borderRadius: Radii.pill,
-    paddingVertical: 15,
+    borderWidth: 1,
+    paddingVertical: 14,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   secondaryBtnText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
-    color: Colors.textSecondary,
   },
   primaryBtn: {
-    flex: 2,
+    flex: 1.8,
+    flexDirection: 'row',
+    gap: 8,
     borderRadius: Radii.pill,
-    paddingVertical: 15,
+    paddingVertical: 14,
     alignItems: 'center',
-    ...Shadows.soft,
+    justifyContent: 'center',
   },
   primaryBtnText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
-    color: Colors.white,
   },
-  completeEarlyBtn: {
-    marginTop: 12,
-    paddingVertical: 6,
+  subActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 20,
+    marginTop: 10,
   },
-  completeEarlyText: {
-    fontSize: 13,
+  textActionBtn: {
+    paddingVertical: 4,
+  },
+  textActionLabel: {
+    fontSize: 12.5,
     fontWeight: '800',
   },
   card: {
-    backgroundColor: Colors.card,
     borderRadius: Radii.lg,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderWidth: 1,
     padding: Spacing.md,
     marginBottom: Spacing.md,
-    ...Shadows.card,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  sectionSub: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 2,
-    marginBottom: Spacing.sm,
+    marginBottom: 10,
   },
   chipWrap: {
     flexDirection: 'row',
@@ -441,54 +792,39 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   habitChip: {
-    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radii.pill,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
+    borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 7,
-  },
-  habitChipActive: {
-    backgroundColor: Colors.textPrimary,
-    borderColor: Colors.textPrimary,
   },
   habitChipText: {
     fontSize: 12,
     fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  habitChipTextActive: {
-    color: Colors.white,
   },
   emptyText: {
     fontSize: 13,
-    color: Colors.textMuted,
     textAlign: 'center',
-    paddingVertical: Spacing.md,
+    paddingVertical: 12,
   },
   sessionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   sessionEmoji: {
-    fontSize: 20,
+    fontSize: 18,
   },
   sessionName: {
     fontSize: 14,
     fontWeight: '700',
-    color: Colors.textPrimary,
   },
   sessionMeta: {
     fontSize: 11,
-    color: Colors.textMuted,
     marginTop: 1,
   },
   minBadge: {
-    backgroundColor: Colors.lavenderSoft,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
@@ -496,6 +832,5 @@ const styles = StyleSheet.create({
   minBadgeText: {
     fontSize: 12,
     fontWeight: '800',
-    color: Colors.purple,
   },
 });

@@ -469,15 +469,15 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     backgroundColor: Colors.accent,
-    borderRadius: Radii.md,
+    borderRadius: Radii.pill,
     paddingVertical: 16,
     alignItems: 'center',
     width: '100%',
   },
   primaryBtnText: {
-    color: '#FFFFFF',
+    color: Colors.textOnAccent,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '900',
   },
   skipBtn: {
     marginTop: 16,
@@ -536,7 +536,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   typeBtnTextActive: {
-    color: '#FFFFFF',
+    color: Colors.textOnAccent,
+    fontWeight: '800',
   },
   typeBtnTextInactive: {
     color: Colors.textPrimary,

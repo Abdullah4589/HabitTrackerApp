@@ -2,9 +2,9 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { setupNotificationHandler } from '../src/notifications';
-import { Colors } from '../src/theme';
 import { supabase } from '../src/supabase';
 import { useStore } from '../src/store';
+import { useTheme } from '../src/useTheme';
 
 setupNotificationHandler();
 
@@ -12,6 +12,7 @@ export default function RootLayout() {
   const hydrateFromRemote = useStore(s => s.hydrateFromRemote);
   const clearUserData = useStore(s => s.clearUserData);
   const setPasswordRecovery = useStore(s => s.setPasswordRecovery);
+  const { colors, isDark } = useTheme();
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
@@ -30,8 +31,8 @@ export default function RootLayout() {
 
   return (
     <>
-      <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.bg } }}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="auth" />
         <Stack.Screen name="onboarding" />

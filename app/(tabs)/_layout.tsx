@@ -1,45 +1,112 @@
+import React from 'react';
 import { Tabs } from 'expo-router';
-import { Text, View, StyleSheet } from 'react-native';
-import { Colors, Radii } from '../../src/theme';
+import { Platform, StyleSheet, View } from 'react-native';
+import { Radii, Shadows } from '../../src/theme';
+import { useTheme } from '../../src/useTheme';
+import {
+  FocusIcon,
+  InsightsIcon,
+  ProfileIcon,
+  QuestsIcon,
+  TodayIcon,
+} from '../../src/components/Icons';
 
-function TabIcon({ emoji, focused }: { emoji: string; focused: boolean }) {
+function TabIconWrap({
+  focused,
+  accentSoft,
+  children,
+}: {
+  focused: boolean;
+  accentSoft: string;
+  children: React.ReactNode;
+}) {
   return (
-    <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
-      <Text style={[styles.icon, { opacity: focused ? 1 : 0.55 }]}>{emoji}</Text>
+    <View
+      style={[
+        styles.iconPill,
+        focused && { backgroundColor: accentSoft },
+      ]}
+    >
+      {children}
     </View>
   );
 }
 
 export default function TabLayout() {
+  const { colors } = useTheme();
+  const activeColor = colors.accent;
+  const inactiveColor = colors.textMuted;
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarStyle: styles.tabBar,
-        tabBarActiveTintColor: Colors.accentBright,
-        tabBarInactiveTintColor: Colors.textSubtle,
+        tabBarActiveTintColor: activeColor,
+        tabBarInactiveTintColor: inactiveColor,
         tabBarLabelStyle: styles.label,
+        tabBarItemStyle: styles.tabItem,
+        tabBarStyle: [
+          styles.tabBar,
+          {
+            backgroundColor: colors.dockBg,
+            borderTopColor: colors.border,
+          },
+        ],
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Today',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🏠" focused={focused} />,
+          tabBarIcon: ({ focused }) => (
+            <TabIconWrap focused={focused} accentSoft={colors.accentSoft}>
+              <TodayIcon size={19} color={focused ? activeColor : inactiveColor} strokeWidth={focused ? 2.2 : 1.75} />
+            </TabIconWrap>
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="focus"
+        options={{
+          title: 'Focus',
+          tabBarIcon: ({ focused }) => (
+            <TabIconWrap focused={focused} accentSoft={colors.accentSoft}>
+              <FocusIcon size={19} color={focused ? activeColor : inactiveColor} strokeWidth={focused ? 2.2 : 1.75} />
+            </TabIconWrap>
+          ),
         }}
       />
       <Tabs.Screen
         name="history"
         options={{
-          title: 'History',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="📊" focused={focused} />,
+          title: 'Insights',
+          tabBarIcon: ({ focused }) => (
+            <TabIconWrap focused={focused} accentSoft={colors.accentSoft}>
+              <InsightsIcon size={19} color={focused ? activeColor : inactiveColor} strokeWidth={focused ? 2.2 : 1.75} />
+            </TabIconWrap>
+          ),
         }}
       />
       <Tabs.Screen
         name="challenges"
         options={{
-          title: 'Challenges',
-          tabBarIcon: ({ focused }) => <TabIcon emoji="🏆" focused={focused} />,
+          title: 'Quests',
+          tabBarIcon: ({ focused }) => (
+            <TabIconWrap focused={focused} accentSoft={colors.accentSoft}>
+              <QuestsIcon size={19} color={focused ? activeColor : inactiveColor} strokeWidth={focused ? 2.2 : 1.75} />
+            </TabIconWrap>
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'You',
+          tabBarIcon: ({ focused }) => (
+            <TabIconWrap focused={focused} accentSoft={colors.accentSoft}>
+              <ProfileIcon size={19} color={focused ? activeColor : inactiveColor} strokeWidth={focused ? 2.2 : 1.75} />
+            </TabIconWrap>
+          ),
         }}
       />
     </Tabs>
@@ -48,26 +115,27 @@ export default function TabLayout() {
 
 const styles = StyleSheet.create({
   tabBar: {
-    backgroundColor: Colors.surfaceMuted,
-    borderTopColor: Colors.border,
+    height: Platform.OS === 'ios' ? 82 : 66,
     borderTopWidth: 1,
+    paddingHorizontal: 8,
     paddingTop: 6,
-    height: 66,
+    paddingBottom: Platform.OS === 'ios' ? 22 : 8,
+    ...Shadows.dock,
   },
-  iconWrap: {
-    paddingHorizontal: 12,
-    paddingVertical: 3,
+  tabItem: {
+    paddingVertical: 2,
+  },
+  iconPill: {
+    width: 44,
+    height: 28,
     borderRadius: Radii.pill,
-  },
-  iconWrapActive: {
-    backgroundColor: Colors.accentSoft,
-  },
-  icon: {
-    fontSize: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     fontSize: 11,
-    fontWeight: '700',
-    marginBottom: 4,
+    fontWeight: '600',
+    letterSpacing: 0.1,
+    marginTop: 2,
   },
 });

@@ -7,17 +7,32 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Habit, HabitLog } from '../types';
-import { Colors, Radii, Spacing } from '../theme';
+import { HABIT_CATEGORIES, Habit, HabitCategory, HabitLog, HabitSchedule } from '../types';
+import { Radii, Shadows, Spacing } from '../theme';
+import { useTheme } from '../useTheme';
+import { formatScheduleLabel } from '../schedules';
 import ParticleBurst from './ParticleBurst';
+import {
+  BellIcon,
+  CheckIcon,
+  EditIcon,
+  FlameIcon,
+  FocusIcon,
+  PlusIcon,
+  TrashIcon,
+} from './Icons';
 import { playChime } from '../sound';
 
 interface Props {
   habit: Habit;
   log?: HabitLog;
   streak: number;
+  category?: HabitCategory;
+  schedule?: HabitSchedule;
+  isScheduledToday?: boolean;
   onLog: () => 'incremented' | 'completed' | 'already_done';
   onUnlog: () => void;
+  onFocus?: () => void;
   onEdit?: () => void;
   onLongPress?: () => void;
   onDelete?: () => void;
@@ -35,12 +50,17 @@ function HabitCard({
   habit,
   log,
   streak,
+  category,
+  schedule,
+  isScheduledToday = true,
   onLog,
   onUnlog,
+  onFocus,
   onEdit,
   onLongPress,
   onDelete,
 }: Props) {
+  const { colors } = useTheme();
   const scale = useRef(new Animated.Value(1)).current;
   const glow = useRef(new Animated.Value(0)).current;
   const [burst, setBurst] = useState(false);
@@ -49,6 +69,8 @@ function HabitCard({
   const isComplete = completedCount >= habit.targetCount;
   const ratio = habit.targetCount > 0 ? Math.min(1, completedCount / habit.targetCount) : 0;
   const reminderLabel = formatReminder(habit.reminderHour, habit.reminderMinute);
+  const catMeta = category ? HABIT_CATEGORIES.find(c => c.key === category) : undefined;
+  const scheduleLabel = schedule && schedule.length > 0 && schedule.length < 7 ? formatScheduleLabel(schedule) : null;
 
   const triggerReward = () => {
     setBurst(true);
@@ -56,20 +78,20 @@ function HabitCard({
     playChime();
 
     Animated.sequence([
-      Animated.spring(scale, { toValue: 1.04, useNativeDriver: true, tension: 200, friction: 6 }),
-      Animated.spring(scale, { toValue: 1, useNativeDriver: true, tension: 140, friction: 7 }),
+      Animated.spring(scale, { toValue: 1.025, useNativeDriver: true, tension: 220, friction: 7 }),
+      Animated.spring(scale, { toValue: 1, useNativeDriver: true, tension: 150, friction: 8 }),
     ]).start();
 
     Animated.sequence([
-      Animated.timing(glow, { toValue: 1, duration: 180, useNativeDriver: false }),
-      Animated.timing(glow, { toValue: 0, duration: 550, useNativeDriver: false }),
+      Animated.timing(glow, { toValue: 1, duration: 160, useNativeDriver: false }),
+      Animated.timing(glow, { toValue: 0, duration: 500, useNativeDriver: false }),
     ]).start();
   };
 
   const handlePress = () => {
     Animated.sequence([
-      Animated.timing(scale, { toValue: 0.97, duration: 60, useNativeDriver: true }),
-      Animated.timing(scale, { toValue: 1, duration: 120, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 0.975, duration: 55, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 1, duration: 110, useNativeDriver: true }),
     ]).start();
 
     if (isComplete) {
@@ -88,18 +110,24 @@ function HabitCard({
 
   const borderColor = glow.interpolate({
     inputRange: [0, 1],
-    outputRange: [isComplete ? habit.color + '66' : Colors.border, habit.color],
+    outputRange: [isComplete ? habit.color + '66' : colors.border, habit.color],
   });
 
   return (
-    <Animated.View style={{ transform: [{ scale }] }}>
-      <Animated.View style={[styles.card, { borderColor }]}>
+    <Animated.View style={{ transform: [{ scale }], opacity: isScheduledToday ? 1 : 0.62 }}>
+      <Animated.View
+        style={[
+          styles.card,
+          {
+            borderColor,
+            backgroundColor: isComplete ? colors.cardDone : colors.card,
+          },
+        ]}
+      >
+        {/* Subtle completion state without loud neon rails */}
         <ParticleBurst trigger={burst} onDone={() => setBurst(false)} />
 
-        {/* Subtle colored left rail */}
-        <View style={[styles.rail, { backgroundColor: isComplete ? habit.color : habit.color + '55' }]} />
-
-        <View style={styles.inner}>
+        <View style={styles.body}>
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={handlePress}
@@ -107,28 +135,65 @@ function HabitCard({
             style={styles.mainContent}
           >
             <View style={styles.left}>
-              <View style={[styles.iconBg, { backgroundColor: habit.color + '20' }]}>
+              <View
+                style={[
+                  styles.iconTile,
+                  {
+                    backgroundColor: isComplete ? habit.color + '28' : colors.surfaceMuted,
+                    borderColor: isComplete ? habit.color + '55' : colors.border,
+                  },
+                ]}
+              >
                 <Text style={styles.icon}>{habit.icon}</Text>
               </View>
+
               <View style={styles.info}>
-                <Text style={[styles.name, isComplete && styles.nameDone]} numberOfLines={1}>
+                <Text
+                  style={[
+                    styles.name,
+                    { color: isComplete ? colors.textMuted : colors.textPrimary },
+                    isComplete && styles.nameDone,
+                  ]}
+                  numberOfLines={1}
+                >
                   {habit.name}
                 </Text>
+
                 <View style={styles.metaRow}>
-                  <Text style={styles.streak}>
-                    🔥 {streak}d
-                  </Text>
-                  {reminderLabel && (
-                    <Text style={styles.reminder}>⏰ {reminderLabel}</Text>
+                  <View style={[styles.metaChip, { backgroundColor: colors.surfaceMuted }]}>
+                    <FlameIcon size={11} color={streak > 0 ? colors.amber : colors.textSubtle} />
+                    <Text style={[styles.metaText, { color: colors.textSecondary }]}>{streak}d</Text>
+                  </View>
+
+                  {catMeta && (
+                    <View style={[styles.metaChip, { backgroundColor: catMeta.color + '1C' }]}>
+                      <View style={[styles.catDot, { backgroundColor: catMeta.color }]} />
+                      <Text style={[styles.metaText, { color: catMeta.color }]}>{catMeta.label}</Text>
+                    </View>
                   )}
+
+                  {scheduleLabel && (
+                    <View style={[styles.metaChip, { backgroundColor: colors.surfaceMuted }]}>
+                      <Text style={[styles.metaText, { color: colors.textMuted }]}>{scheduleLabel}</Text>
+                    </View>
+                  )}
+
+                  {reminderLabel && (
+                    <View style={styles.inlineMeta}>
+                      <BellIcon size={11} color={colors.textSubtle} />
+                      <Text style={[styles.metaSubtle, { color: colors.textSubtle }]}>{reminderLabel}</Text>
+                    </View>
+                  )}
+
                   {habit.type === 'volume' && (
-                    <Text style={[styles.typeBadge, { color: habit.color }]}>
+                    <Text style={[styles.volumeCounter, { color: habit.color }]}>
                       {completedCount}/{habit.targetCount}
                     </Text>
                   )}
                 </View>
+
                 {habit.type === 'volume' && (
-                  <View style={styles.miniBarBg}>
+                  <View style={[styles.miniBarBg, { backgroundColor: colors.surfaceMuted }]}>
                     <View
                       style={[
                         styles.miniBarFill,
@@ -140,57 +205,73 @@ function HabitCard({
               </View>
             </View>
 
+            {/* Completion Trigger */}
             {habit.type === 'daily' ? (
               <View
                 style={[
-                  styles.checkbox,
-                  isComplete && { backgroundColor: habit.color, borderColor: habit.color },
+                  styles.checkBox,
+                  {
+                    borderColor: isComplete ? habit.color : colors.borderStrong,
+                    backgroundColor: isComplete ? habit.color : colors.surfaceMuted,
+                  },
                 ]}
               >
-                {isComplete && <Text style={styles.check}>✓</Text>}
+                {isComplete && <CheckIcon size={16} color={colors.textOnAccent} />}
               </View>
             ) : (
-              <View style={styles.volumeContainer}>
-                {!isComplete ? (
-                  <View
-                    style={[
-                      styles.plusBtn,
-                      { backgroundColor: habit.color + '22', borderColor: habit.color + '66' },
-                    ]}
-                  >
-                    <Text style={[styles.plusText, { color: habit.color }]}>+</Text>
-                  </View>
+              <View
+                style={[
+                  styles.checkBox,
+                  {
+                    borderColor: habit.color,
+                    backgroundColor: isComplete ? habit.color : habit.color + '20',
+                  },
+                ]}
+              >
+                {isComplete ? (
+                  <CheckIcon size={16} color={colors.textOnAccent} />
                 ) : (
-                  <View style={[styles.checkSmall, { backgroundColor: habit.color }]}>
-                    <Text style={styles.check}>✓</Text>
-                  </View>
+                  <PlusIcon size={16} color={habit.color} />
                 )}
               </View>
             )}
           </TouchableOpacity>
 
-          {(onEdit || onDelete) && (
-            <View style={styles.actions}>
+          {(onFocus || onEdit || onDelete) && (
+            <View style={[styles.actionBar, { borderTopColor: colors.border }]}>
+              {onFocus && (
+                <TouchableOpacity
+                  style={[styles.focusChip, { backgroundColor: colors.purpleSoft }]}
+                  onPress={onFocus}
+                  activeOpacity={0.75}
+                  accessibilityLabel={`Focus on ${habit.name}`}
+                >
+                  <FocusIcon size={12} color={colors.purple} strokeWidth={2.2} />
+                  <Text style={[styles.focusChipText, { color: colors.purple }]}>Focus</Text>
+                </TouchableOpacity>
+              )}
+              {!isScheduledToday && (
+                <Text style={[styles.offDayTag, { color: colors.textSubtle }]}>Rest day</Text>
+              )}
+              <View style={{ flex: 1 }} />
               {onEdit && (
                 <TouchableOpacity
-                  style={styles.actionBtn}
+                  style={[styles.iconActionBtn, { backgroundColor: colors.surfaceMuted }]}
                   onPress={onEdit}
-                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
                   accessibilityLabel={`Edit ${habit.name}`}
                 >
-                  <Text style={styles.actionIcon}>✏️</Text>
+                  <EditIcon size={13} color={colors.textMuted} />
                 </TouchableOpacity>
               )}
               {onDelete && (
                 <TouchableOpacity
-                  style={styles.actionBtn}
+                  style={[styles.iconActionBtn, { backgroundColor: colors.dangerSoft }]}
                   onPress={onDelete}
-                  hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
                   accessibilityLabel={`Delete ${habit.name}`}
                 >
-                  <Text style={styles.actionIcon}>🗑</Text>
+                  <TrashIcon size={13} color={colors.rose} />
                 </TouchableOpacity>
               )}
             </View>
@@ -205,29 +286,22 @@ export default React.memo(HabitCard);
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.card,
-    borderRadius: Radii.md,
+    flexDirection: 'row',
+    borderRadius: Radii.lg,
     marginBottom: 10,
     borderWidth: 1,
     overflow: 'hidden',
-    flexDirection: 'row',
+    ...Shadows.card,
   },
-  rail: {
-    width: 3,
-  },
-  inner: {
+  body: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingLeft: 12,
-    paddingRight: 8,
   },
   mainContent: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 14,
   },
   left: {
     flexDirection: 'row',
@@ -236,52 +310,68 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingRight: Spacing.sm,
   },
-  iconBg: {
-    width: 44,
-    height: 44,
-    borderRadius: Radii.sm + 2,
+  iconTile: {
+    width: 42,
+    height: 42,
+    borderRadius: Radii.md,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   icon: {
-    fontSize: 22,
+    fontSize: 20,
   },
   info: {
     flex: 1,
-    gap: 3,
+    gap: 5,
   },
   name: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-    letterSpacing: -0.1,
+    fontSize: 15.5,
+    fontWeight: '600',
+    letterSpacing: -0.2,
   },
   nameDone: {
-    color: Colors.textMuted,
     textDecorationLine: 'line-through',
   },
   metaRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  streak: {
+  metaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  catDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  metaText: {
     fontSize: 11,
     fontWeight: '600',
-    color: Colors.textMuted,
   },
-  reminder: {
-    fontSize: 11,
-    color: Colors.textSubtle,
+  inlineMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
   },
-  typeBadge: {
+  metaSubtle: {
     fontSize: 11,
+    fontWeight: '500',
+  },
+  volumeCounter: {
+    fontSize: 11.5,
     fontWeight: '700',
   },
   miniBarBg: {
-    height: 4,
+    height: 5,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.border,
     overflow: 'hidden',
     marginTop: 2,
   },
@@ -289,59 +379,43 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: Radii.pill,
   },
-  checkbox: {
-    width: 30,
-    height: 30,
-    borderRadius: Radii.sm,
-    borderWidth: 2,
-    borderColor: Colors.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  check: {
-    color: Colors.white,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  volumeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  plusBtn: {
+  checkBox: {
     width: 32,
     height: 32,
-    borderRadius: Radii.sm,
-    borderWidth: 1.5,
+    borderRadius: Radii.pill,
+    borderWidth: 1.75,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plusText: {
-    fontSize: 20,
-    fontWeight: '700',
-    lineHeight: 22,
-  },
-  checkSmall: {
-    width: 30,
-    height: 30,
-    borderRadius: Radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actions: {
+  actionBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginLeft: 6,
-    gap: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 8,
   },
-  actionBtn: {
-    paddingHorizontal: 6,
-    paddingVertical: 6,
-    borderRadius: Radii.xs,
-    justifyContent: 'center',
+  focusChip: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
   },
-  actionIcon: {
-    fontSize: 14,
-    opacity: 0.65,
+  focusChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  offDayTag: {
+    fontSize: 11.5,
+    fontWeight: '500',
+  },
+  iconActionBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: Radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

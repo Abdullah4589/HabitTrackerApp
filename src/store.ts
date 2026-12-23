@@ -1,7 +1,20 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Habit, HabitLog, Challenge, AIInsight } from './types';
+import {
+  Habit,
+  HabitLog,
+  Challenge,
+  AIInsight,
+  HabitCategory,
+  HabitSchedule,
+  TimeOfDay,
+  MoodValue,
+  DailyReflection,
+  FocusSession,
+} from './types';
+import { ThemeMode } from './theme';
+import { normalizeSchedule } from './schedules';
 import {
   pushHabit,
   pushHabitLog,
@@ -45,9 +58,30 @@ interface StoreState {
   logs: HabitLog[];
   challenges: Challenge[];
 
+  // Local-first wellness features (persisted locally, Supabase schema untouched)
+  themeMode: ThemeMode;
+  habitCategories: Record<string, HabitCategory>;
+  habitRoutines: Record<string, TimeOfDay>;
+  habitSchedules: Record<string, HabitSchedule>;
+  dailyReflections: Record<string, DailyReflection>;
+  focusSessions: FocusSession[];
+  streakFreezes: number;
+  frozenDates: string[];
+
   // AI insights (in-memory, pulled from remote on hydration)
   aiInsights: AIInsight[];
   aiLoading: boolean;
+
+  // Local wellness actions
+  setThemeMode: (mode: ThemeMode) => void;
+  toggleThemeMode: () => void;
+  setHabitCategory: (habitId: string, category: HabitCategory) => void;
+  setHabitRoutine: (habitId: string, routine: TimeOfDay) => void;
+  setHabitSchedule: (habitId: string, days: HabitSchedule) => void;
+  setDailyMood: (date: string, mood: MoodValue) => void;
+  setDailyNote: (date: string, note: string) => void;
+  logFocusSession: (minutes: number, habitId?: string) => void;
+  useStreakFreeze: (date: string) => boolean;
 
   // Auth actions
   hydrateFromRemote: (userId: string) => Promise<void>;
@@ -100,6 +134,14 @@ export const useStore = create<StoreState>()(
       habits: [],
       logs: [],
       challenges: [],
+      themeMode: 'light',
+      habitCategories: {},
+      habitRoutines: {},
+      habitSchedules: {},
+      dailyReflections: {},
+      focusSessions: [],
+      streakFreezes: 2,
+      frozenDates: [],
       aiInsights: [],
       aiLoading: false,
 
@@ -155,6 +197,13 @@ export const useStore = create<StoreState>()(
           habits: [],
           logs: [],
           challenges: [],
+          habitCategories: {},
+          habitRoutines: {},
+          habitSchedules: {},
+          dailyReflections: {},
+          focusSessions: [],
+          streakFreezes: 2,
+          frozenDates: [],
           aiInsights: [],
           aiLoading: false,
         });
@@ -229,10 +278,19 @@ export const useStore = create<StoreState>()(
             changedChallenges.push(updated);
             return updated;
           });
+          const nextCategories = { ...s.habitCategories };
+          const nextRoutines = { ...s.habitRoutines };
+          const nextSchedules = { ...s.habitSchedules };
+          delete nextCategories[id];
+          delete nextRoutines[id];
+          delete nextSchedules[id];
           return {
             habits: s.habits.filter(h => h.id !== id),
             logs: s.logs.filter(l => l.habitId !== id),
             challenges: nextChallenges,
+            habitCategories: nextCategories,
+            habitRoutines: nextRoutines,
+            habitSchedules: nextSchedules,
           };
         });
 
@@ -451,6 +509,91 @@ export const useStore = create<StoreState>()(
         set({ aiInsights: [] });
       },
 
+      // ── Local-first wellness actions ────────────────────────
+
+      setThemeMode(mode) {
+        set({ themeMode: mode });
+      },
+
+      toggleThemeMode() {
+        set(s => ({
+          themeMode:
+            s.themeMode === 'light'
+              ? 'dark'
+              : s.themeMode === 'dark'
+                ? 'system'
+                : 'light',
+        }));
+      },
+
+      setHabitCategory(habitId, category) {
+        set(s => ({
+          habitCategories: { ...s.habitCategories, [habitId]: category },
+        }));
+      },
+
+      setHabitRoutine(habitId, routine) {
+        set(s => ({
+          habitRoutines: { ...s.habitRoutines, [habitId]: routine },
+        }));
+      },
+
+      setHabitSchedule(habitId, days) {
+        set(s => ({
+          habitSchedules: { ...s.habitSchedules, [habitId]: normalizeSchedule(days) },
+        }));
+      },
+
+      setDailyMood(date, mood) {
+        set(s => ({
+          dailyReflections: {
+            ...s.dailyReflections,
+            [date]: {
+              ...s.dailyReflections[date],
+              mood,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        }));
+      },
+
+      setDailyNote(date, note) {
+        set(s => ({
+          dailyReflections: {
+            ...s.dailyReflections,
+            [date]: {
+              ...s.dailyReflections[date],
+              note,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        }));
+      },
+
+      logFocusSession(minutes, habitId) {
+        if (minutes <= 0) return;
+        const session: FocusSession = {
+          id: uid(),
+          date: today(),
+          minutes,
+          habitId,
+          completedAt: new Date().toISOString(),
+        };
+        set(s => ({
+          focusSessions: [session, ...s.focusSessions],
+        }));
+      },
+
+      useStreakFreeze(date) {
+        const { streakFreezes, frozenDates } = get();
+        if (streakFreezes <= 0 || frozenDates.includes(date)) return false;
+        set({
+          streakFreezes: streakFreezes - 1,
+          frozenDates: [...frozenDates, date],
+        });
+        return true;
+      },
+
       // ── Debug / dev tools (no remote sync intentionally) ────
 
       debugMarkChallengeDay(challengeId, date) {
@@ -590,7 +733,16 @@ export const useStore = create<StoreState>()(
     }),
     {
       name: 'habit-tracker-store',
+      version: 2,
       storage: createJSONStorage(() => AsyncStorage),
+      migrate: (persistedState: unknown, version: number) => {
+        const state = (persistedState ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          // Reset legacy dark default to the new Warm Minimal Light default.
+          return { ...state, themeMode: 'light' };
+        }
+        return state;
+      },
       // userId and isHydrating come from the live Supabase session — never persist them
       partialize: state => ({
         userName: state.userName,
@@ -598,6 +750,14 @@ export const useStore = create<StoreState>()(
         habits: state.habits,
         logs: state.logs,
         challenges: state.challenges,
+        themeMode: state.themeMode,
+        habitCategories: state.habitCategories,
+        habitRoutines: state.habitRoutines,
+        habitSchedules: state.habitSchedules,
+        dailyReflections: state.dailyReflections,
+        focusSessions: state.focusSessions,
+        streakFreezes: state.streakFreezes,
+        frozenDates: state.frozenDates,
       }),
     }
   )

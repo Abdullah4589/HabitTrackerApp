@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, View, Text, StyleSheet } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { Colors } from '../theme';
+import { useTheme } from '../useTheme';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -10,23 +10,27 @@ interface Props {
   size?: number;
   strokeWidth?: number;
   color?: string;
+  trackColor?: string;
   label?: string;
+  labelSize?: number;
+  labelColor?: string;
 }
 
-/**
- * Animated SVG progress ring.
- *
- * Uses `Animated.createAnimatedComponent(Circle)` instead of an JS-side
- * `addListener(setState)` loop so ring transitions never trigger React
- * re-renders per frame.
- */
 function ProgressRing({
   progress,
   size = 72,
-  strokeWidth = 5,
-  color = Colors.accentBright,
+  strokeWidth = 7,
+  color,
+  trackColor,
   label,
+  labelSize,
+  labelColor,
 }: Props) {
+  const { colors } = useTheme();
+  const ringColor = color ?? colors.accent;
+  const ringTrack = trackColor ?? colors.surfaceMuted;
+  const textCol = labelColor ?? colors.textPrimary;
+
   const clamped = Math.max(0, Math.min(1, progress));
   const radius = (size - strokeWidth) / 2;
   const circumference = radius * 2 * Math.PI;
@@ -54,7 +58,7 @@ function ProgressRing({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={Colors.borderStrong}
+          stroke={ringTrack}
           strokeWidth={strokeWidth}
           fill="none"
         />
@@ -62,7 +66,7 @@ function ProgressRing({
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={color}
+          stroke={ringColor}
           strokeWidth={strokeWidth}
           fill="none"
           strokeDasharray={`${circumference} ${circumference}`}
@@ -74,7 +78,14 @@ function ProgressRing({
         />
       </Svg>
       {label !== undefined && (
-        <Text style={[styles.label, { color }]}>{label}</Text>
+        <Text
+          style={[
+            styles.label,
+            { color: textCol, fontSize: labelSize ?? Math.max(12, Math.round(size * 0.21)) },
+          ]}
+        >
+          {label}
+        </Text>
       )}
     </View>
   );
@@ -84,8 +95,7 @@ export default React.memo(ProgressRing);
 
 const styles = StyleSheet.create({
   label: {
-    fontSize: 13,
     fontWeight: '800',
-    letterSpacing: -0.2,
+    letterSpacing: -0.4,
   },
 });

@@ -1,13 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Radii } from '../theme';
+import { Radii } from '../theme';
+import { useTheme } from '../useTheme';
 import { Habit } from '../types';
 import { LogIndex, computeConsistencyFromSet } from '../stats';
 
 const WEEKS = 4;
 const TOTAL_DAYS = WEEKS * 7;
-const DOT_SIZE = 8;
-const DOT_GAP = 3;
 
 interface Props {
   habits: Habit[];
@@ -15,10 +14,12 @@ interface Props {
 }
 
 function ConsistencyChart({ habits, logIndex }: Props) {
+  const { colors } = useTheme();
+
   if (habits.length === 0) {
     return (
       <View style={styles.empty}>
-        <Text style={styles.emptyText}>No habits yet to chart</Text>
+        <Text style={[styles.emptyText, { color: colors.textMuted }]}>No habits yet to chart</Text>
       </View>
     );
   }
@@ -37,12 +38,12 @@ function ConsistencyChart({ habits, logIndex }: Props) {
         return (
           <View key={habit.id} style={styles.row}>
             <View style={styles.labelCol}>
-              <Text style={styles.habitLabel} numberOfLines={1}>
+              <Text style={[styles.habitLabel, { color: colors.textPrimary }]} numberOfLines={1}>
                 {habit.icon} {habit.name}
               </Text>
-              <Text style={[styles.pctText, { color: pct >= 70 ? habit.color : Colors.textSubtle }]}>
-                {pct}%
-              </Text>
+              <View style={[styles.pctBadge, { backgroundColor: habit.color + '22', borderColor: habit.color + '44' }]}>
+                <Text style={[styles.pctText, { color: habit.color }]}>{pct}%</Text>
+              </View>
             </View>
             <View style={styles.circlesRow}>
               {data.map((done, i) => (
@@ -50,8 +51,10 @@ function ConsistencyChart({ habits, logIndex }: Props) {
                   key={i}
                   style={[
                     styles.circle,
-                    { backgroundColor: done ? habit.color : Colors.surfaceMuted },
-                    !done && styles.circleEmpty,
+                    {
+                      backgroundColor: done ? habit.color : colors.surfaceMuted,
+                      borderColor: done ? habit.color : colors.border,
+                    },
                   ]}
                 />
               ))}
@@ -60,8 +63,8 @@ function ConsistencyChart({ habits, logIndex }: Props) {
         );
       })}
       <View style={styles.dayLabels}>
-        <Text style={styles.dayLabel}>4 weeks ago</Text>
-        <Text style={styles.dayLabel}>Today</Text>
+        <Text style={[styles.dayLabel, { color: colors.textSubtle }]}>28d ago</Text>
+        <Text style={[styles.dayLabel, { color: colors.textSubtle }]}>Today</Text>
       </View>
     </View>
   );
@@ -71,7 +74,7 @@ export default React.memo(ConsistencyChart);
 
 const styles = StyleSheet.create({
   row: {
-    marginBottom: 12,
+    marginBottom: 14,
     gap: 6,
   },
   labelCol: {
@@ -82,28 +85,30 @@ const styles = StyleSheet.create({
   habitLabel: {
     flex: 1,
     fontSize: 13,
-    fontWeight: '600',
-    color: Colors.textSecondary,
+    fontWeight: '700',
     marginRight: 8,
   },
+  pctBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
   pctText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '800',
   },
   circlesRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: DOT_GAP,
+    gap: 3,
   },
   circle: {
     flex: 1,
-    height: DOT_SIZE + 4,
-    borderRadius: Radii.xs / 2,
-  },
-  circleEmpty: {
+    height: 11,
+    borderRadius: 3,
     borderWidth: 1,
-    borderColor: Colors.border,
   },
   dayLabels: {
     flexDirection: 'row',
@@ -112,15 +117,15 @@ const styles = StyleSheet.create({
   },
   dayLabel: {
     fontSize: 10,
-    color: Colors.textSubtle,
-    fontWeight: '600',
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
   empty: {
     padding: 20,
     alignItems: 'center',
   },
   emptyText: {
-    color: Colors.textMuted,
     fontSize: 14,
   },
 });

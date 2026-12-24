@@ -1,4 +1,5 @@
 import {
+  concentricRadius,
   DarkPalette,
   getThemeColors,
   LightPalette,
@@ -22,5 +23,11 @@ describe('theme resolution', () => {
     expect(getThemeColors('system', 'dark')).toBe(DarkPalette);
     expect(getThemeColors('system', 'light')).toBe(LightPalette);
     expect(getThemeColors('system', null)).toBe(LightPalette);
+  });
+
+  test('concentricRadius preserves outer - padding with a minimum floor of 4', () => {
+    expect(concentricRadius(28, 6)).toBe(22);
+    expect(concentricRadius(24, 12)).toBe(12);
+    expect(concentricRadius(10, 12)).toBe(4);
   });
 });

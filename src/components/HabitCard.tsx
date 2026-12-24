@@ -1,17 +1,19 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { HABIT_CATEGORIES, Habit, HabitCategory, HabitLog, HabitSchedule } from '../types';
-import { Radii, Shadows, Spacing } from '../theme';
+import { concentricRadius, Radii, Shadows, Spacing, Typography } from '../theme';
 import { useTheme } from '../useTheme';
+import { springTo, useReducedMotion } from '../motion';
 import { formatScheduleLabel } from '../schedules';
 import ParticleBurst from './ParticleBurst';
+import SpringPressable from './motion/SpringPressable';
 import {
   BellIcon,
   CheckIcon,
@@ -22,6 +24,10 @@ import {
   TrashIcon,
 } from './Icons';
 import { playChime } from '../sound';
+
+const CARD_RADIUS = 22;
+const CARD_PADDING = 12;
+const ICON_RADIUS = concentricRadius(CARD_RADIUS, CARD_PADDING); // 10
 
 interface Props {
   habit: Habit;
@@ -61,39 +67,60 @@ function HabitCard({
   onDelete,
 }: Props) {
   const { colors } = useTheme();
-  const scale = useRef(new Animated.Value(1)).current;
-  const glow = useRef(new Animated.Value(0)).current;
-  const [burst, setBurst] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   const completedCount = log?.completedCount ?? 0;
   const isComplete = completedCount >= habit.targetCount;
   const ratio = habit.targetCount > 0 ? Math.min(1, completedCount / habit.targetCount) : 0;
   const reminderLabel = formatReminder(habit.reminderHour, habit.reminderMinute);
   const catMeta = category ? HABIT_CATEGORIES.find(c => c.key === category) : undefined;
-  const scheduleLabel = schedule && schedule.length > 0 && schedule.length < 7 ? formatScheduleLabel(schedule) : null;
+  const scheduleLabel =
+    schedule && schedule.length > 0 && schedule.length < 7
+      ? formatScheduleLabel(schedule)
+      : null;
+
+  const cardScale = useRef(new Animated.Value(1)).current;
+  const checkPop = useRef(new Animated.Value(1)).current;
+  const doneProgress = useRef(new Animated.Value(isComplete ? 1 : 0)).current;
+  const ratioAnim = useRef(new Animated.Value(ratio)).current;
+  const [burst, setBurst] = useState(false);
+
+  // Crossfade state swap (`xswap`) for completion state
+  useEffect(() => {
+    springTo(doneProgress, isComplete ? 1 : 0, 'soft', {
+      useNativeDriver: false,
+      reducedMotion,
+    }).start();
+  }, [isComplete, doneProgress, reducedMotion]);
+
+  // Smooth spring-driven volume bar
+  useEffect(() => {
+    springTo(ratioAnim, ratio, 'soft', {
+      useNativeDriver: false,
+      reducedMotion,
+    }).start();
+  }, [ratio, ratioAnim, reducedMotion]);
 
   const triggerReward = () => {
     setBurst(true);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     playChime();
 
-    Animated.sequence([
-      Animated.spring(scale, { toValue: 1.025, useNativeDriver: true, tension: 220, friction: 7 }),
-      Animated.spring(scale, { toValue: 1, useNativeDriver: true, tension: 150, friction: 8 }),
-    ]).start();
+    if (!reducedMotion) {
+      checkPop.setValue(0.76);
+      springTo(checkPop, 1, 'pop', { useNativeDriver: true, reducedMotion }).start();
+    }
+  };
 
-    Animated.sequence([
-      Animated.timing(glow, { toValue: 1, duration: 160, useNativeDriver: false }),
-      Animated.timing(glow, { toValue: 0, duration: 500, useNativeDriver: false }),
-    ]).start();
+  const handlePressIn = () => {
+    springTo(cardScale, 0.98, 'follow', { useNativeDriver: true, reducedMotion }).start();
+  };
+
+  const handlePressOut = () => {
+    springTo(cardScale, 1, 'settle', { useNativeDriver: true, reducedMotion }).start();
   };
 
   const handlePress = () => {
-    Animated.sequence([
-      Animated.timing(scale, { toValue: 0.975, duration: 55, useNativeDriver: true }),
-      Animated.timing(scale, { toValue: 1, duration: 110, useNativeDriver: true }),
-    ]).start();
-
     if (isComplete) {
       onUnlog();
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -105,16 +132,26 @@ function HabitCard({
       triggerReward();
     } else if (result === 'incremented') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (!reducedMotion) {
+        checkPop.setValue(0.86);
+        springTo(checkPop, 1, 'pop', { useNativeDriver: true, reducedMotion }).start();
+      }
     }
   };
 
-  const borderColor = glow.interpolate({
+  const checkOpacity = doneProgress;
+  const pendingOpacity = doneProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [isComplete ? habit.color + '66' : colors.border, habit.color],
+    outputRange: [1, 0],
+  });
+
+  const borderColor = doneProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [colors.border, habit.color + '66'],
   });
 
   return (
-    <Animated.View style={{ transform: [{ scale }], opacity: isScheduledToday ? 1 : 0.62 }}>
+    <Animated.View style={{ transform: [{ scale: cardScale }], opacity: isScheduledToday ? 1 : 0.62 }}>
       <Animated.View
         style={[
           styles.card,
@@ -124,12 +161,12 @@ function HabitCard({
           },
         ]}
       >
-        {/* Subtle completion state without loud neon rails */}
-        <ParticleBurst trigger={burst} onDone={() => setBurst(false)} />
+        <ParticleBurst trigger={burst} color={habit.color} onDone={() => setBurst(false)} />
 
         <View style={styles.body}>
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <Pressable
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
             onPress={handlePress}
             onLongPress={onLongPress ?? onEdit}
             style={styles.mainContent}
@@ -139,8 +176,8 @@ function HabitCard({
                 style={[
                   styles.iconTile,
                   {
-                    backgroundColor: isComplete ? habit.color + '28' : colors.surfaceMuted,
-                    borderColor: isComplete ? habit.color + '55' : colors.border,
+                    backgroundColor: isComplete ? habit.color + '20' : colors.surfaceMuted,
+                    borderColor: isComplete ? habit.color + '4D' : colors.border,
                   },
                 ]}
               >
@@ -162,11 +199,13 @@ function HabitCard({
                 <View style={styles.metaRow}>
                   <View style={[styles.metaChip, { backgroundColor: colors.surfaceMuted }]}>
                     <FlameIcon size={11} color={streak > 0 ? colors.amber : colors.textSubtle} />
-                    <Text style={[styles.metaText, { color: colors.textSecondary }]}>{streak}d</Text>
+                    <Text style={[styles.metaText, Typography.tabularNums, { color: colors.textSecondary }]}>
+                      {streak}d
+                    </Text>
                   </View>
 
                   {catMeta && (
-                    <View style={[styles.metaChip, { backgroundColor: catMeta.color + '1C' }]}>
+                    <View style={[styles.metaChip, { backgroundColor: catMeta.color + '18' }]}>
                       <View style={[styles.catDot, { backgroundColor: catMeta.color }]} />
                       <Text style={[styles.metaText, { color: catMeta.color }]}>{catMeta.label}</Text>
                     </View>
@@ -181,12 +220,14 @@ function HabitCard({
                   {reminderLabel && (
                     <View style={styles.inlineMeta}>
                       <BellIcon size={11} color={colors.textSubtle} />
-                      <Text style={[styles.metaSubtle, { color: colors.textSubtle }]}>{reminderLabel}</Text>
+                      <Text style={[styles.metaSubtle, Typography.tabularNums, { color: colors.textSubtle }]}>
+                        {reminderLabel}
+                      </Text>
                     </View>
                   )}
 
                   {habit.type === 'volume' && (
-                    <Text style={[styles.volumeCounter, { color: habit.color }]}>
+                    <Text style={[styles.volumeCounter, Typography.tabularNums, { color: habit.color }]}>
                       {completedCount}/{habit.targetCount}
                     </Text>
                   )}
@@ -194,10 +235,17 @@ function HabitCard({
 
                 {habit.type === 'volume' && (
                   <View style={[styles.miniBarBg, { backgroundColor: colors.surfaceMuted }]}>
-                    <View
+                    <Animated.View
                       style={[
                         styles.miniBarFill,
-                        { width: `${Math.round(ratio * 100)}%`, backgroundColor: habit.color },
+                        {
+                          backgroundColor: habit.color,
+                          width: ratioAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: ['0%', '100%'],
+                            extrapolate: 'clamp',
+                          }),
+                        },
                       ]}
                     />
                   </View>
@@ -205,74 +253,73 @@ function HabitCard({
               </View>
             </View>
 
-            {/* Completion Trigger */}
-            {habit.type === 'daily' ? (
-              <View
-                style={[
-                  styles.checkBox,
-                  {
-                    borderColor: isComplete ? habit.color : colors.borderStrong,
-                    backgroundColor: isComplete ? habit.color : colors.surfaceMuted,
-                  },
-                ]}
-              >
-                {isComplete && <CheckIcon size={16} color={colors.textOnAccent} />}
-              </View>
-            ) : (
-              <View
-                style={[
-                  styles.checkBox,
-                  {
-                    borderColor: habit.color,
-                    backgroundColor: isComplete ? habit.color : habit.color + '20',
-                  },
-                ]}
-              >
-                {isComplete ? (
-                  <CheckIcon size={16} color={colors.textOnAccent} />
-                ) : (
+            {/* Crossfade + Pop Completion Trigger */}
+            <Animated.View
+              style={[
+                styles.checkBox,
+                {
+                  transform: [{ scale: checkPop }],
+                  borderColor:
+                    habit.type === 'volume'
+                      ? habit.color
+                      : isComplete
+                        ? habit.color
+                        : colors.borderStrong,
+                  backgroundColor: isComplete
+                    ? habit.color
+                    : habit.type === 'volume'
+                      ? habit.color + '18'
+                      : colors.surfaceMuted,
+                },
+              ]}
+            >
+              <Animated.View style={[styles.checkLayer, { opacity: checkOpacity }]}>
+                <CheckIcon size={16} color={colors.textOnAccent} />
+              </Animated.View>
+              {habit.type === 'volume' && (
+                <Animated.View style={[styles.checkLayer, { opacity: pendingOpacity }]}>
                   <PlusIcon size={16} color={habit.color} />
-                )}
-              </View>
-            )}
-          </TouchableOpacity>
+                </Animated.View>
+              )}
+            </Animated.View>
+          </Pressable>
 
           {(onFocus || onEdit || onDelete) && (
             <View style={[styles.actionBar, { borderTopColor: colors.border }]}>
               {onFocus && (
-                <TouchableOpacity
-                  style={[styles.focusChip, { backgroundColor: colors.purpleSoft }]}
+                <SpringPressable
                   onPress={onFocus}
-                  activeOpacity={0.75}
+                  haptic
                   accessibilityLabel={`Focus on ${habit.name}`}
+                  contentStyle={[styles.focusChip, { backgroundColor: colors.accentSoft }]}
                 >
-                  <FocusIcon size={12} color={colors.purple} strokeWidth={2.2} />
-                  <Text style={[styles.focusChipText, { color: colors.purple }]}>Focus</Text>
-                </TouchableOpacity>
+                  <FocusIcon size={12} color={colors.accent} strokeWidth={2.2} />
+                  <Text style={[styles.focusChipText, { color: colors.accent }]}>Focus</Text>
+                </SpringPressable>
               )}
               {!isScheduledToday && (
                 <Text style={[styles.offDayTag, { color: colors.textSubtle }]}>Rest day</Text>
               )}
               <View style={{ flex: 1 }} />
               {onEdit && (
-                <TouchableOpacity
-                  style={[styles.iconActionBtn, { backgroundColor: colors.surfaceMuted }]}
+                <SpringPressable
                   onPress={onEdit}
-                  activeOpacity={0.75}
+                  haptic
                   accessibilityLabel={`Edit ${habit.name}`}
+                  contentStyle={[styles.iconActionBtn, { backgroundColor: colors.surfaceMuted }]}
                 >
                   <EditIcon size={13} color={colors.textMuted} />
-                </TouchableOpacity>
+                </SpringPressable>
               )}
               {onDelete && (
-                <TouchableOpacity
-                  style={[styles.iconActionBtn, { backgroundColor: colors.dangerSoft }]}
+                <SpringPressable
                   onPress={onDelete}
-                  activeOpacity={0.75}
+                  haptic
                   accessibilityLabel={`Delete ${habit.name}`}
+                  contentStyle={[styles.iconActionBtn, { backgroundColor: colors.dangerSoft }]}
                 >
                   <TrashIcon size={13} color={colors.rose} />
-                </TouchableOpacity>
+                </SpringPressable>
               )}
             </View>
           )}
@@ -287,7 +334,7 @@ export default React.memo(HabitCard);
 const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
-    borderRadius: Radii.lg,
+    borderRadius: CARD_RADIUS,
     marginBottom: 10,
     borderWidth: 1,
     overflow: 'hidden',
@@ -300,8 +347,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingHorizontal: CARD_PADDING,
+    paddingVertical: CARD_PADDING + 2,
   },
   left: {
     flexDirection: 'row',
@@ -311,9 +358,9 @@ const styles = StyleSheet.create({
     paddingRight: Spacing.sm,
   },
   iconTile: {
-    width: 42,
-    height: 42,
-    borderRadius: Radii.md,
+    width: 44,
+    height: 44,
+    borderRadius: ICON_RADIUS,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -328,7 +375,7 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 15.5,
     fontWeight: '600',
-    letterSpacing: -0.2,
+    letterSpacing: -0.25,
   },
   nameDone: {
     textDecorationLine: 'line-through',
@@ -344,7 +391,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 7,
-    paddingVertical: 2,
+    paddingVertical: 2.5,
     borderRadius: Radii.pill,
   },
   catDot: {
@@ -380,17 +427,23 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   checkBox: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: Radii.pill,
     borderWidth: 1.75,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  checkLayer: {
+    position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: CARD_PADDING,
     paddingVertical: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
     gap: 8,
@@ -400,7 +453,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 4.5,
     borderRadius: Radii.pill,
   },
   focusChipText: {

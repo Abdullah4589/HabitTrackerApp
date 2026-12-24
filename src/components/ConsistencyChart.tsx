@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Radii } from '../theme';
+import { Radii, Typography } from '../theme';
 import { useTheme } from '../useTheme';
 import { Habit } from '../types';
 import { LogIndex, computeConsistencyFromSet } from '../stats';
@@ -42,7 +42,7 @@ function ConsistencyChart({ habits, logIndex }: Props) {
                 {habit.icon} {habit.name}
               </Text>
               <View style={[styles.pctBadge, { backgroundColor: habit.color + '22', borderColor: habit.color + '44' }]}>
-                <Text style={[styles.pctText, { color: habit.color }]}>{pct}%</Text>
+                <Text style={[styles.pctText, Typography.tabularNums, { color: habit.color }]}>{pct}%</Text>
               </View>
             </View>
             <View style={styles.circlesRow}>

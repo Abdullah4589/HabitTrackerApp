@@ -10,8 +10,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStore } from '../../src/store';
-import { Radii, Spacing } from '../../src/theme';
+import { Radii, Spacing, Typography } from '../../src/theme';
 import { useTheme } from '../../src/useTheme';
+import OdometerText from '../../src/components/motion/OdometerText';
 import { MOOD_OPTIONS } from '../../src/types';
 import ConsistencyChart from '../../src/components/ConsistencyChart';
 import { SparklesIcon } from '../../src/components/Icons';
@@ -170,19 +171,19 @@ export default function HistoryScreen() {
         <View style={styles.kpiGrid}>
           <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>CURRENT STREAK</Text>
-            <Text style={[styles.kpiValue, { color: colors.accent }]}>{globalCurrentStreak}d</Text>
+            <OdometerText value={globalCurrentStreak} suffix="d" style={[styles.kpiValue, { color: colors.accent }]} />
           </View>
           <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>BEST STREAK</Text>
-            <Text style={[styles.kpiValue, { color: colors.amber }]}>{globalBestStreak}d</Text>
+            <OdometerText value={globalBestStreak} suffix="d" style={[styles.kpiValue, { color: colors.amber }]} />
           </View>
           <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>7-DAY RATE</Text>
-            <Text style={[styles.kpiValue, { color: colors.mint }]}>{sevenDayAverage}%</Text>
+            <OdometerText value={sevenDayAverage} suffix="%" style={[styles.kpiValue, { color: colors.mint }]} />
           </View>
           <View style={[styles.kpiTile, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>FOCUS TIME</Text>
-            <Text style={[styles.kpiValue, { color: colors.purple }]}>{totalFocusMinutes}m</Text>
+            <OdometerText value={totalFocusMinutes} suffix="m" style={[styles.kpiValue, { color: colors.purple }]} />
           </View>
         </View>
 
@@ -286,7 +287,7 @@ export default function HistoryScreen() {
                   </Text>
                 </View>
                 <View style={[styles.rateBadge, { backgroundColor: item.habit.color + '20' }]}>
-                  <Text style={[styles.rateBadgeText, { color: item.habit.color }]}>
+                  <Text style={[styles.rateBadgeText, Typography.tabularNums, { color: item.habit.color }]}>
                     {item.rate30}%
                   </Text>
                 </View>
@@ -359,6 +360,9 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: Spacing.md,
     paddingTop: Platform.OS === 'android' ? 16 : 8,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
   },
   kicker: {
     fontSize: 11,

@@ -15,8 +15,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useStore } from '../../src/store';
-import { Radii, Shadows, Spacing } from '../../src/theme';
+import { concentricRadius, Radii, Shadows, Spacing, Typography } from '../../src/theme';
 import { useTheme } from '../../src/useTheme';
+import { springTo, useReducedMotion } from '../../src/motion';
+import SpringPressable from '../../src/components/motion/SpringPressable';
+import OdometerText from '../../src/components/motion/OdometerText';
 import {
   MAX_HABITS,
   MOOD_OPTIONS,
@@ -85,6 +88,7 @@ function RoutineIcon({ routine, color }: { routine: TimeOfDay; color: string }) 
 export default function HomeScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const reducedMotion = useReducedMotion();
 
   const habits = useStore(s => s.habits);
   const logs = useStore(s => s.logs);
@@ -176,13 +180,11 @@ export default function HomeScreen() {
   const barAnim = useRef(new Animated.Value(progress)).current;
 
   useEffect(() => {
-    Animated.spring(barAnim, {
-      toValue: progress,
+    springTo(barAnim, progress, 'soft', {
       useNativeDriver: false,
-      tension: 65,
-      friction: 9,
+      reducedMotion,
     }).start();
-  }, [progress, barAnim]);
+  }, [progress, barAnim, reducedMotion]);
 
   const visibleHabits = useMemo(() => {
     const base = showAllDays ? habits : scheduledHabits;
@@ -307,23 +309,23 @@ export default function HomeScreen() {
 
           <View style={styles.headerActions}>
             {!isViewingToday && (
-              <TouchableOpacity
-                style={[styles.todayPill, { backgroundColor: colors.surfaceMuted, borderColor: colors.borderStrong }]}
+              <SpringPressable
                 onPress={() => setSelectedDate(todayStr)}
-                activeOpacity={0.8}
+                haptic
+                contentStyle={[styles.todayPill, { backgroundColor: colors.surfaceMuted, borderColor: colors.borderStrong }]}
               >
                 <Text style={[styles.todayPillText, { color: colors.textPrimary }]}>Today</Text>
-              </TouchableOpacity>
+              </SpringPressable>
             )}
             {habits.length < MAX_HABITS && (
-              <TouchableOpacity
-                style={[styles.addBtn, { backgroundColor: colors.accent }]}
+              <SpringPressable
                 onPress={() => router.push('/habit-modal')}
-                activeOpacity={0.85}
+                haptic
                 accessibilityLabel="Add new habit"
+                contentStyle={[styles.addBtn, { backgroundColor: colors.accent }]}
               >
                 <PlusIcon size={18} color={colors.textOnAccent} />
-              </TouchableOpacity>
+              </SpringPressable>
             )}
           </View>
         </View>
@@ -356,17 +358,18 @@ export default function HomeScreen() {
             const someDone = dayDone > 0 && !allDone;
 
             return (
-              <TouchableOpacity
+              <SpringPressable
                 key={dateKeyStr}
-                style={[
+                style={{ flex: 1 }}
+                haptic
+                onPress={() => setSelectedDate(dateKeyStr)}
+                contentStyle={[
                   styles.dayCell,
                   {
                     backgroundColor: isSelected ? colors.accent : colors.card,
                     borderColor: isSelected ? colors.accent : isToday ? colors.borderStrong : colors.border,
                   },
                 ]}
-                onPress={() => setSelectedDate(dateKeyStr)}
-                activeOpacity={0.75}
               >
                 <Text
                   style={[
@@ -379,6 +382,7 @@ export default function HomeScreen() {
                 <Text
                   style={[
                     styles.dayNumber,
+                    Typography.tabularNums,
                     {
                       color: isSelected
                         ? colors.textOnAccent
@@ -408,7 +412,7 @@ export default function HomeScreen() {
                     },
                   ]}
                 />
-              </TouchableOpacity>
+              </SpringPressable>
             );
           })}
         </View>
@@ -423,13 +427,18 @@ export default function HomeScreen() {
             ]}
           >
             <View style={styles.bentoHeroTop}>
-              <Text style={[styles.bentoKicker, { color: colors.textMuted }]}>
+              <Text style={[styles.bentoKicker, Typography.kicker, { color: colors.textMuted }]}>
                 {isViewingToday ? 'DAILY GOAL' : 'DAY GOAL'}
               </Text>
-              <Text style={[styles.bentoCount, { color: colors.textPrimary }]}>
-                {completedCount}
-                <Text style={[styles.bentoCountSub, { color: colors.textSubtle }]}>/{totalScheduled}</Text>
-              </Text>
+              <View style={styles.bentoCountRow}>
+                <OdometerText
+                  value={completedCount}
+                  style={[styles.bentoCount, { color: colors.textPrimary }]}
+                />
+                <Text style={[styles.bentoCountSub, Typography.tabularNums, { color: colors.textSubtle }]}>
+                  /{totalScheduled}
+                </Text>
+              </View>
             </View>
 
             <View style={styles.heroRingWrap}>
@@ -477,45 +486,57 @@ export default function HomeScreen() {
                 <Text style={[styles.bentoKicker, { color: colors.textMuted }]}>STREAK</Text>
               </View>
               <View style={styles.miniMetricRow}>
-                <Text style={[styles.miniBig, { color: colors.textPrimary }]}>{topStreak}d</Text>
+                <OdometerText
+                  value={topStreak}
+                  suffix="d"
+                  style={[styles.miniBig, { color: colors.textPrimary }]}
+                />
                 <View style={[styles.ratePill, { backgroundColor: colors.mintSoft }]}>
-                  <Text style={[styles.ratePillText, { color: colors.mint }]}>{weekRate}% 7d</Text>
+                  <Text style={[styles.ratePillText, Typography.tabularNums, { color: colors.mint }]}>
+                    {weekRate}% 7d
+                  </Text>
                 </View>
               </View>
             </View>
 
             {/* Bottom Mini Tile: Focus + Mood */}
             <View style={styles.bentoSplitRow}>
-              <TouchableOpacity
-                style={[
+              <SpringPressable
+                style={{ flex: 1 }}
+                haptic
+                onPress={() => router.push('/(tabs)/focus')}
+                contentStyle={[
                   styles.bentoMicro,
                   { backgroundColor: colors.card, borderColor: colors.border },
                 ]}
-                onPress={() => router.push('/(tabs)/focus')}
-                activeOpacity={0.8}
               >
-                <FocusIcon size={15} color={colors.purple} />
-                <Text style={[styles.microValue, { color: colors.textPrimary }]}>{focusMinutesToday}m</Text>
+                <FocusIcon size={15} color={colors.accent} />
+                <OdometerText
+                  value={focusMinutesToday}
+                  suffix="m"
+                  style={[styles.microValue, { color: colors.textPrimary }]}
+                />
                 <Text style={[styles.microLabel, { color: colors.textMuted }]}>Focus</Text>
-              </TouchableOpacity>
+              </SpringPressable>
 
-              <TouchableOpacity
-                style={[
+              <SpringPressable
+                style={{ flex: 1 }}
+                haptic
+                onPress={() => setShowMoodPanel(v => !v)}
+                contentStyle={[
                   styles.bentoMicro,
                   {
                     backgroundColor: showMoodPanel ? colors.cardElevated : colors.card,
                     borderColor: currentMoodMeta ? currentMoodMeta.color + '66' : colors.border,
                   },
                 ]}
-                onPress={() => setShowMoodPanel(v => !v)}
-                activeOpacity={0.8}
               >
                 <Text style={styles.microEmoji}>{currentMoodMeta ? currentMoodMeta.emoji : '◎'}</Text>
                 <Text style={[styles.microValue, { color: colors.textPrimary }]} numberOfLines={1}>
                   {currentMoodMeta ? currentMoodMeta.label : 'Mood'}
                 </Text>
                 <Text style={[styles.microLabel, { color: colors.textMuted }]}>Check-in</Text>
-              </TouchableOpacity>
+              </SpringPressable>
             </View>
           </View>
         </View>
@@ -834,9 +855,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   greeting: {
-    fontSize: 25,
+    fontSize: 26,
     fontWeight: '700',
-    letterSpacing: -0.5,
+    letterSpacing: -0.7,
   },
   headerActions: {
     flexDirection: 'row',
@@ -909,7 +930,7 @@ const styles = StyleSheet.create({
   },
   bentoHero: {
     flex: 1.08,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
     borderWidth: 1,
     padding: 14,
     justifyContent: 'space-between',
@@ -918,6 +939,10 @@ const styles = StyleSheet.create({
   bentoHeroTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  bentoCountRow: {
+    flexDirection: 'row',
     alignItems: 'baseline',
   },
   bentoKicker: {
@@ -951,7 +976,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   bentoMini: {
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
     borderWidth: 1,
     padding: 13,
     gap: 8,
@@ -965,7 +990,7 @@ const styles = StyleSheet.create({
   miniIconBadge: {
     width: 24,
     height: 24,
-    borderRadius: 8,
+    borderRadius: concentricRadius(Radii.xl, 13),
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -995,7 +1020,7 @@ const styles = StyleSheet.create({
   },
   bentoMicro: {
     flex: 1,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
     borderWidth: 1,
     padding: 10,
     alignItems: 'center',

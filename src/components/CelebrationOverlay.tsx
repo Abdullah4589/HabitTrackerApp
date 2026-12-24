@@ -4,13 +4,16 @@ import {
   Modal,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { Radii } from '../theme';
+import { concentricRadius, Radii, Shadows, Typography } from '../theme';
 import { useTheme } from '../useTheme';
+import { springTo, useReducedMotion } from '../motion';
+import SpringPressable from './motion/SpringPressable';
 
-const FIREWORKS = ['✦', '★', '◆', '●', '▲', '✦', '★', '◆', '●', '▲', '✦', '★'];
+const SPARK_COUNT = 12;
+const MODAL_RADIUS = Radii.xl; // 24
+const MODAL_PADDING = 28;
 
 interface Props {
   visible: boolean;
@@ -28,76 +31,66 @@ export default function CelebrationOverlay({
   onDismiss,
 }: Props) {
   const { colors } = useTheme();
+  const reducedMotion = useReducedMotion();
+
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.82)).current;
-  const particles = useRef(
-    FIREWORKS.map((_, i) => ({
-      x: new Animated.Value(0),
-      y: new Animated.Value(0),
-      opacity: new Animated.Value(0),
-      scale: new Animated.Value(0),
-      delay: i * 65,
-    })),
-  ).current;
+  const scaleAnim = useRef(new Animated.Value(0.86)).current;
+  const sparkAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!visible) return;
     fadeAnim.setValue(0);
-    scaleAnim.setValue(0.82);
+    scaleAnim.setValue(reducedMotion ? 1 : 0.86);
+    sparkAnim.setValue(0);
 
     Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 240, useNativeDriver: true }),
-      Animated.spring(scaleAnim, { toValue: 1, tension: 85, friction: 8, useNativeDriver: true }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
+      springTo(scaleAnim, 1, 'pop', { useNativeDriver: true, reducedMotion }),
+      springTo(sparkAnim, 1, 'soft', { useNativeDriver: true, reducedMotion }),
     ]).start();
-
-    const burstAnims = particles.map((p, i) => {
-      const angle = (i / particles.length) * 2 * Math.PI;
-      const r = 115 + Math.random() * 75;
-      p.x.setValue(0);
-      p.y.setValue(0);
-      p.opacity.setValue(0);
-      p.scale.setValue(0);
-      return Animated.sequence([
-        Animated.delay(p.delay),
-        Animated.parallel([
-          Animated.timing(p.opacity, { toValue: 1, duration: 100, useNativeDriver: true }),
-          Animated.timing(p.scale, { toValue: 1.3, duration: 360, useNativeDriver: true }),
-          Animated.timing(p.x, { toValue: Math.cos(angle) * r, duration: 760, useNativeDriver: true }),
-          Animated.timing(p.y, { toValue: Math.sin(angle) * r - 50, duration: 760, useNativeDriver: true }),
-          Animated.sequence([
-            Animated.delay(460),
-            Animated.timing(p.opacity, { toValue: 0, duration: 280, useNativeDriver: true }),
-          ]),
-        ]),
-      ]);
-    });
-    Animated.loop(Animated.parallel(burstAnims), { iterations: 2 }).start();
-  }, [visible]);
+  }, [visible, fadeAnim, scaleAnim, sparkAnim, reducedMotion]);
 
   if (!visible) return null;
 
-  const particleColors = [colors.accent, colors.purple, colors.sky, colors.mint, colors.amber];
+  const sparkColors = [colors.accent, colors.accentBright, colors.mint, colors.sky];
 
   return (
     <Modal transparent animationType="none" visible={visible} onRequestClose={onDismiss}>
       <Animated.View style={[styles.backdrop, { backgroundColor: colors.overlay, opacity: fadeAnim }]}>
-        <View style={styles.particleContainer} pointerEvents="none">
-          {particles.map((p, i) => (
-            <Animated.Text
-              key={i}
-              style={[
-                styles.firework,
-                {
-                  color: particleColors[i % particleColors.length],
-                  transform: [{ translateX: p.x }, { translateY: p.y }, { scale: p.scale }],
-                  opacity: p.opacity,
-                },
-              ]}
-            >
-              {FIREWORKS[i % FIREWORKS.length]}
-            </Animated.Text>
-          ))}
-        </View>
+        {!reducedMotion && (
+          <View style={styles.particleContainer} pointerEvents="none">
+            {Array.from({ length: SPARK_COUNT }).map((_, i) => {
+              const angle = (i / SPARK_COUNT) * 2 * Math.PI;
+              const radius = i % 2 === 0 ? 150 : 120;
+              const tx = sparkAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, Math.cos(angle) * radius],
+              });
+              const ty = sparkAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, Math.sin(angle) * radius - 24],
+              });
+              const op = sparkAnim.interpolate({
+                inputRange: [0, 0.25, 0.8, 1],
+                outputRange: [0, 1, 0.6, 0],
+              });
+
+              return (
+                <Animated.View
+                  key={i}
+                  style={[
+                    styles.spark,
+                    {
+                      backgroundColor: sparkColors[i % sparkColors.length],
+                      opacity: op,
+                      transform: [{ translateX: tx }, { translateY: ty }],
+                    },
+                  ]}
+                />
+              );
+            })}
+          </View>
+        )}
 
         <Animated.View
           style={[
@@ -109,18 +102,19 @@ export default function CelebrationOverlay({
             },
           ]}
         >
-          <View style={[styles.badgeCircle, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}>
+          <View style={[styles.badgeCircle, { backgroundColor: colors.accentSoft, borderColor: colors.accent + '66' }]}>
             <Text style={[styles.badgeMark, { color: colors.accent }]}>✦</Text>
           </View>
-          <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
+          <Text style={[styles.title, Typography.display, { color: colors.textPrimary }]}>{title}</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>{subtitle}</Text>
-          <TouchableOpacity
-            style={[styles.button, { backgroundColor: colors.accent }]}
+          <SpringPressable
             onPress={onDismiss}
-            activeOpacity={0.85}
+            haptic
+            style={{ width: '100%' }}
+            contentStyle={[styles.button, { backgroundColor: colors.accent }]}
           >
             <Text style={[styles.buttonText, { color: colors.textOnAccent }]}>{buttonLabel}</Text>
-          </TouchableOpacity>
+          </SpringPressable>
         </Animated.View>
       </Animated.View>
     </Modal>
@@ -138,55 +132,55 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  firework: {
+  spark: {
     position: 'absolute',
-    fontSize: 22,
-    fontWeight: '900',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   card: {
-    borderRadius: Radii.xl,
-    padding: 30,
+    borderRadius: MODAL_RADIUS,
+    padding: MODAL_PADDING,
     alignItems: 'center',
-    width: '84%',
+    width: '86%',
     maxWidth: 360,
     borderWidth: 1,
+    ...Shadows.dock,
   },
   badgeCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 18,
   },
   badgeMark: {
-    fontSize: 30,
-    fontWeight: '900',
+    fontSize: 28,
+    fontWeight: '800',
   },
   title: {
-    fontSize: 24,
-    fontWeight: '900',
+    fontSize: 23,
     textAlign: 'center',
-    letterSpacing: -0.5,
     marginBottom: 8,
   },
   subtitle: {
     fontSize: 14,
     textAlign: 'center',
-    marginBottom: 26,
+    marginBottom: 24,
     lineHeight: 21,
   },
   button: {
-    borderRadius: Radii.pill,
+    borderRadius: concentricRadius(MODAL_RADIUS, 10),
     paddingVertical: 14,
-    paddingHorizontal: 36,
+    paddingHorizontal: 32,
     width: '100%',
     alignItems: 'center',
   },
   buttonText: {
     fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.2,
+    fontWeight: '700',
+    letterSpacing: -0.1,
   },
 });

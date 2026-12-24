@@ -11,8 +11,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useStore } from '../../src/store';
-import { Radii, Spacing } from '../../src/theme';
+import { Radii, Spacing, Typography } from '../../src/theme';
 import { useTheme } from '../../src/useTheme';
+import OdometerText from '../../src/components/motion/OdometerText';
+import SpringPressable from '../../src/components/motion/SpringPressable';
 import ProgressRing from '../../src/components/ProgressRing';
 import CelebrationOverlay from '../../src/components/CelebrationOverlay';
 import { PauseIcon, PlayIcon, ResetIcon } from '../../src/components/Icons';
@@ -233,15 +235,15 @@ export default function FocusScreen() {
         {/* Bento Metrics Strip */}
         <View style={styles.statsRow}>
           <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.statValue, { color: colors.accent }]}>{todayMinutes}m</Text>
+            <OdometerText value={todayMinutes} suffix="m" style={[styles.statValue, { color: colors.accent }]} />
             <Text style={[styles.statLabel, { color: colors.textMuted }]}>TODAY</Text>
           </View>
           <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.statValue, { color: colors.purple }]}>{todayCount}</Text>
+            <OdometerText value={todayCount} style={[styles.statValue, { color: colors.purple }]} />
             <Text style={[styles.statLabel, { color: colors.textMuted }]}>SESSIONS</Text>
           </View>
           <View style={[styles.statCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.statValue, { color: colors.sky }]}>{totalMinutes}m</Text>
+            <OdometerText value={totalMinutes} suffix="m" style={[styles.statValue, { color: colors.sky }]} />
             <Text style={[styles.statLabel, { color: colors.textMuted }]}>ALL TIME</Text>
           </View>
         </View>
@@ -434,19 +436,21 @@ export default function FocusScreen() {
 
           {/* Controls */}
           <View style={styles.controlsRow}>
-            <TouchableOpacity
-              style={[styles.secondaryBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+            <SpringPressable
               onPress={handleReset}
-              activeOpacity={0.8}
+              haptic
+              style={{ flex: 1 }}
+              contentStyle={[styles.secondaryBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
             >
               <ResetIcon size={17} color={colors.textPrimary} />
               <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>Reset</Text>
-            </TouchableOpacity>
+            </SpringPressable>
 
-            <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: ringColor }]}
+            <SpringPressable
               onPress={handleToggle}
-              activeOpacity={0.85}
+              haptic
+              style={{ flex: 1.5 }}
+              contentStyle={[styles.primaryBtn, { backgroundColor: ringColor }]}
             >
               {isRunning ? (
                 <PauseIcon size={17} color={colors.textOnAccent} />
@@ -456,7 +460,7 @@ export default function FocusScreen() {
               <Text style={[styles.primaryBtnText, { color: colors.textOnAccent }]}>
                 {isRunning ? 'Pause' : remainingSec === 0 ? 'Restart' : 'Start'}
               </Text>
-            </TouchableOpacity>
+            </SpringPressable>
           </View>
 
           <View style={styles.subActionsRow}>
@@ -585,6 +589,9 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: Spacing.md,
     paddingTop: Platform.OS === 'android' ? 16 : 8,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
   },
   header: {
     marginBottom: Spacing.md,

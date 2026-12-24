@@ -38,86 +38,89 @@ export interface ThemePalette {
   overlay: string;
 }
 
+/**
+ * D3 Motion Pro — Light Palette
+ * Neutral zero-slop surfaces (--bg-app: #F7F7F5, --bg-tray: #EEEEEA, --bg-card: #FFFFFF)
+ * Single Hero Accent: Royal Signal Blue (#2563EB)
+ */
 export const LightPalette: ThemePalette = {
-  // Warm paper canvas & crisp white surfaces (Atoms / Things style)
-  bg: '#F7F5F0',
-  surfaceMuted: '#EFECE6',
+  bg: '#F7F7F5',
+  surfaceMuted: '#EEEEEA',
   card: '#FFFFFF',
-  cardElevated: '#FCFBF9',
-  cardDone: '#F2F7F4',
+  cardElevated: '#FAFAFA',
+  cardDone: '#F4F7FE',
   dockBg: '#FFFFFF',
 
-  // Hairline warm stone borders
-  border: '#E6E2DA',
-  borderStrong: '#D2CCC0',
+  border: '#E5E5E0',
+  borderStrong: '#D4D4CE',
 
-  // Grounded ink typography hierarchy
-  textPrimary: '#1C1917',
-  textSecondary: '#44403C',
-  textMuted: '#78716C',
-  textSubtle: '#A8A29E',
+  textPrimary: '#111113',
+  textSecondary: '#3F3F46',
+  textMuted: '#71717A',
+  textSubtle: '#A1A1AA',
   textOnAccent: '#FFFFFF',
   white: '#FFFFFF',
 
-  // Botanical Forest Green & muted natural semantic accents
-  accent: '#1F6F54',
-  accentBright: '#2A8A6A',
-  accentSoft: 'rgba(31, 111, 84, 0.10)',
-  purple: '#5E5CE6',
-  purpleSoft: 'rgba(94, 92, 230, 0.10)',
-  amber: '#C47A19',
-  amberSoft: 'rgba(196, 122, 25, 0.11)',
-  rose: '#C94A4A',
-  dangerSoft: 'rgba(201, 74, 74, 0.10)',
-  sky: '#2E74B5',
-  skySoft: 'rgba(46, 116, 181, 0.10)',
-  mint: '#2A8564',
-  mintSoft: 'rgba(42, 133, 100, 0.11)',
-  peachSoft: 'rgba(200, 109, 68, 0.10)',
-  lavenderSoft: 'rgba(94, 92, 230, 0.10)',
-  butterSoft: 'rgba(196, 122, 25, 0.10)',
-  overlay: 'rgba(28, 25, 23, 0.45)',
+  accent: '#2563EB',
+  accentBright: '#3B82F6',
+  accentSoft: 'rgba(37, 99, 235, 0.10)',
+  purple: '#6D28D9',
+  purpleSoft: 'rgba(109, 40, 217, 0.09)',
+  amber: '#D97706',
+  amberSoft: 'rgba(217, 119, 6, 0.10)',
+  rose: '#DC2626',
+  dangerSoft: 'rgba(220, 38, 38, 0.09)',
+  sky: '#0284C7',
+  skySoft: 'rgba(2, 132, 199, 0.10)',
+  mint: '#059669',
+  mintSoft: 'rgba(5, 150, 105, 0.10)',
+  peachSoft: 'rgba(217, 119, 6, 0.09)',
+  lavenderSoft: 'rgba(109, 40, 217, 0.09)',
+  butterSoft: 'rgba(217, 119, 6, 0.10)',
+  overlay: 'rgba(9, 9, 11, 0.52)',
 };
 
+/**
+ * D3 Motion Pro — Dark Palette
+ * Pure neutral surfaces with zero blue tint on cards:
+ * --bg-app: #09090B, --bg-window: #0F0F12, --bg-card: #141417, --bg-elevated: #1C1C20
+ * Single Hero Accent: Royal Signal Blue (#3B82F6)
+ */
 export const DarkPalette: ThemePalette = {
-  // Refined warm charcoal surfaces (no pitch black, no neon)
-  bg: '#141311',
-  surfaceMuted: '#22201D',
-  card: '#1C1B18',
-  cardElevated: '#262420',
-  cardDone: '#18241E',
-  dockBg: '#1C1B18',
+  bg: '#09090B',
+  surfaceMuted: '#0F0F12',
+  card: '#141417',
+  cardElevated: '#1C1C20',
+  cardDone: '#18181C',
+  dockBg: '#0F0F12',
 
-  // Subtle warm charcoal borders
-  border: '#2D2B27',
-  borderStrong: '#3F3C36',
+  border: '#222227',
+  borderStrong: '#32323A',
 
-  // Soft off-white typography hierarchy
-  textPrimary: '#F4F2ED',
-  textSecondary: '#D6D3CD',
-  textMuted: '#9A958C',
-  textSubtle: '#6E6960',
+  textPrimary: '#FAFAFA',
+  textSecondary: '#D4D4D8',
+  textMuted: '#8E8E98',
+  textSubtle: '#5E5E68',
   textOnAccent: '#FFFFFF',
   white: '#FFFFFF',
 
-  // Calm sage-emerald & warm desaturated accents
-  accent: '#3A9D7A',
-  accentBright: '#4BB58E',
-  accentSoft: 'rgba(58, 157, 122, 0.16)',
-  purple: '#8E8CEB',
-  purpleSoft: 'rgba(142, 140, 235, 0.15)',
-  amber: '#E09F3E',
-  amberSoft: 'rgba(224, 159, 62, 0.15)',
-  rose: '#E06C6C',
-  dangerSoft: 'rgba(224, 108, 108, 0.15)',
-  sky: '#5DA3D9',
-  skySoft: 'rgba(93, 163, 217, 0.15)',
-  mint: '#4BB58E',
-  mintSoft: 'rgba(75, 181, 142, 0.15)',
-  peachSoft: 'rgba(216, 127, 88, 0.14)',
-  lavenderSoft: 'rgba(142, 140, 235, 0.14)',
-  butterSoft: 'rgba(224, 159, 62, 0.14)',
-  overlay: 'rgba(0, 0, 0, 0.68)',
+  accent: '#3B82F6',
+  accentBright: '#60A5FA',
+  accentSoft: 'rgba(59, 130, 246, 0.16)',
+  purple: '#A78BFA',
+  purpleSoft: 'rgba(167, 139, 250, 0.14)',
+  amber: '#F59E0B',
+  amberSoft: 'rgba(245, 158, 11, 0.14)',
+  rose: '#F87171',
+  dangerSoft: 'rgba(248, 113, 113, 0.14)',
+  sky: '#38BDF8',
+  skySoft: 'rgba(56, 189, 248, 0.14)',
+  mint: '#10B981',
+  mintSoft: 'rgba(16, 185, 129, 0.14)',
+  peachSoft: 'rgba(245, 158, 11, 0.12)',
+  lavenderSoft: 'rgba(167, 139, 250, 0.12)',
+  butterSoft: 'rgba(245, 158, 11, 0.12)',
+  overlay: 'rgba(0, 0, 0, 0.72)',
 };
 
 export function resolveThemeMode(
@@ -137,24 +140,34 @@ export function getThemeColors(
   return resolveThemeMode(mode, systemScheme) === 'dark' ? DarkPalette : LightPalette;
 }
 
-// Default export for static contexts (Warm Minimal Light)
 export const Colors: ThemePalette = LightPalette;
 
+/**
+ * Curated habit palette anchored by Royal Signal Blue and disciplined neutrals/semantics.
+ */
 export const HabitColors = [
-  '#1F6F54', // forest green
-  '#C86D44', // warm terracotta
-  '#2E74B5', // denim blue
-  '#C47A19', // warm ochre
-  '#6E5CA8', // muted plum
-  '#B85368', // dusty rose
+  '#2563EB', // royal signal blue
+  '#059669', // emerald
+  '#D97706', // amber
+  '#7C3AED', // violet
+  '#0284C7', // cerulean
+  '#E11D48', // crimson
 ] as const;
+
+/**
+ * Concentric Radius Rule: innerRadius = max(4, outerRadius - padding)
+ */
+export function concentricRadius(outerRadius: number, padding: number): number {
+  return Math.max(4, outerRadius - padding);
+}
 
 export const Radii = {
   xs: 6,
   sm: 10,
-  md: 12,
-  lg: 16,
-  xl: 20,
+  md: 14,
+  lg: 20,
+  xl: 24,
+  dock: 28,
   pill: 999,
 } as const;
 
@@ -166,26 +179,46 @@ export const Spacing = {
   xl: 32,
 } as const;
 
+export const Typography = {
+  tabularNums: {
+    fontVariant: ['tabular-nums'] as ('tabular-nums')[],
+  },
+  display: {
+    letterSpacing: -0.7,
+    fontWeight: '700' as const,
+  },
+  heading: {
+    letterSpacing: -0.4,
+    fontWeight: '700' as const,
+  },
+  kicker: {
+    fontSize: 10.5,
+    fontWeight: '700' as const,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase' as const,
+  },
+} as const;
+
 export const Shadows = {
   card: {
-    shadowColor: '#1C1917',
+    shadowColor: '#09090B',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
-    shadowRadius: 10,
+    shadowRadius: 12,
     elevation: 2,
   },
   dock: {
-    shadowColor: '#1C1917',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 8,
+    shadowColor: '#09090B',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.14,
+    shadowRadius: 24,
+    elevation: 12,
   },
   soft: {
-    shadowColor: '#1F6F54',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    elevation: 3,
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 4,
   },
 } as const;

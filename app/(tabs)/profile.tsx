@@ -14,8 +14,9 @@ import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useStore } from '../../src/store';
 import { supabase } from '../../src/supabase';
-import { Radii, Spacing } from '../../src/theme';
+import { Radii, Spacing, Typography } from '../../src/theme';
 import { useTheme } from '../../src/useTheme';
+import OdometerText from '../../src/components/motion/OdometerText';
 import { todayKey } from '../../src/date';
 import {
   BellIcon,
@@ -205,8 +206,8 @@ export default function ProfileScreen() {
           {/* Level & XP Bar */}
           <View style={[styles.levelBox, { backgroundColor: colors.surfaceMuted }]}>
             <View style={styles.levelRow}>
-              <Text style={[styles.levelBadge, { color: colors.accent }]}>LEVEL {level}</Text>
-              <Text style={[styles.xpText, { color: colors.textSecondary }]}>{xp} XP total</Text>
+              <Text style={[styles.levelBadge, Typography.tabularNums, { color: colors.accent }]}>LEVEL {level}</Text>
+              <Text style={[styles.xpText, Typography.tabularNums, { color: colors.textSecondary }]}>{xp} XP total</Text>
             </View>
             <View style={[styles.xpBarBg, { backgroundColor: colors.border }]}>
               <View style={[styles.xpBarFill, { width: `${xpPct}%`, backgroundColor: colors.accent }]} />
@@ -226,15 +227,15 @@ export default function ProfileScreen() {
         {/* Quick Bento Metrics */}
         <View style={styles.quickRow}>
           <View style={[styles.quickCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.quickValue, { color: colors.accent }]}>{totalDone}</Text>
+            <OdometerText value={totalDone} style={[styles.quickValue, { color: colors.accent }]} />
             <Text style={[styles.quickLabel, { color: colors.textMuted }]}>CHECK-INS</Text>
           </View>
           <View style={[styles.quickCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.quickValue, { color: colors.purple }]}>{challenges.length}</Text>
+            <OdometerText value={challenges.length} style={[styles.quickValue, { color: colors.purple }]} />
             <Text style={[styles.quickLabel, { color: colors.textMuted }]}>QUESTS</Text>
           </View>
           <View style={[styles.quickCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.quickValue, { color: colors.sky }]}>{streakFreezes}</Text>
+            <OdometerText value={streakFreezes} style={[styles.quickValue, { color: colors.sky }]} />
             <Text style={[styles.quickLabel, { color: colors.textMuted }]}>FREEZES</Text>
           </View>
         </View>
@@ -371,6 +372,9 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: Spacing.md,
     paddingTop: Platform.OS === 'android' ? 16 : 8,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
   },
   kicker: {
     fontSize: 11,

@@ -1,88 +1,100 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
+import { useTheme } from '../useTheme';
+import { springTo, useReducedMotion } from '../motion';
 
-const PARTICLES = ['✨', '⭐', '🎉', '💫', '✨', '⭐', '🎉', '💫', '✨', '⭐', '🎉', '💫'];
+// Deterministic radial distances (no Math.random()) for crisp, repeatable physics
+const PARTICLE_SPECS = [
+  { angle: 0, dist: 54, size: 6 },
+  { angle: 30, dist: 72, size: 4 },
+  { angle: 60, dist: 58, size: 5 },
+  { angle: 90, dist: 68, size: 6 },
+  { angle: 120, dist: 52, size: 4 },
+  { angle: 150, dist: 74, size: 5 },
+  { angle: 180, dist: 56, size: 6 },
+  { angle: 210, dist: 70, size: 4 },
+  { angle: 240, dist: 60, size: 5 },
+  { angle: 270, dist: 66, size: 6 },
+  { angle: 300, dist: 54, size: 4 },
+  { angle: 330, dist: 72, size: 5 },
+];
 
 interface Props {
   trigger: boolean;
+  color?: string;
   onDone?: () => void;
 }
 
-export default function ParticleBurst({ trigger, onDone }: Props) {
-  const particles = useRef(
-    PARTICLES.map(() => ({
-      x: new Animated.Value(0),
-      y: new Animated.Value(0),
-      opacity: new Animated.Value(0),
-      scale: new Animated.Value(0),
-    }))
-  ).current;
+export default function ParticleBurst({ trigger, color, onDone }: Props) {
+  const { colors } = useTheme();
+  const reducedMotion = useReducedMotion();
+  const dotColor = color ?? colors.accent;
+
+  const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!trigger) return;
 
-    const anims = particles.map((p, i) => {
-      const angle = (i / particles.length) * 2 * Math.PI;
-      const distance = 60 + Math.random() * 40;
-      p.x.setValue(0);
-      p.y.setValue(0);
-      p.opacity.setValue(1);
-      p.scale.setValue(0);
+    if (reducedMotion) {
+      onDone?.();
+      return;
+    }
 
-      return Animated.parallel([
-        Animated.timing(p.x, {
-          toValue: Math.cos(angle) * distance,
-          duration: 600,
-          useNativeDriver: true,
-        }),
-        Animated.timing(p.y, {
-          toValue: Math.sin(angle) * distance - 20,
-          duration: 600,
-          useNativeDriver: true,
-        }),
-        Animated.sequence([
-          Animated.timing(p.scale, { toValue: 1, duration: 200, useNativeDriver: true }),
-          Animated.timing(p.scale, { toValue: 0.6, duration: 400, useNativeDriver: true }),
-        ]),
-        Animated.sequence([
-          Animated.delay(300),
-          Animated.timing(p.opacity, { toValue: 0, duration: 300, useNativeDriver: true }),
-        ]),
-      ]);
-    });
+    progress.setValue(0);
+    springTo(progress, 1, 'settle', {
+      useNativeDriver: true,
+      reducedMotion: false,
+    }).start(() => onDone?.());
+  }, [trigger, progress, reducedMotion, onDone]);
 
-    Animated.parallel(anims).start(() => onDone?.());
-  }, [trigger]);
-
-  if (!trigger) return null;
+  if (!trigger || reducedMotion) return null;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {particles.map((p, i) => (
-        <Animated.View
-          key={i}
-          style={[
-            styles.particle,
-            {
-              transform: [{ translateX: p.x }, { translateY: p.y }, { scale: p.scale }],
-              opacity: p.opacity,
-            },
-          ]}
-        >
-          <Text style={styles.emoji}>{PARTICLES[i]}</Text>
-        </Animated.View>
-      ))}
+      {PARTICLE_SPECS.map((spec, i) => {
+        const rad = (spec.angle * Math.PI) / 180;
+        const tx = progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, Math.cos(rad) * spec.dist],
+        });
+        const ty = progress.interpolate({
+          inputRange: [0, 1],
+          outputRange: [0, Math.sin(rad) * spec.dist - 8],
+        });
+        const scale = progress.interpolate({
+          inputRange: [0, 0.25, 1],
+          outputRange: [0.2, 1.15, 0.3],
+        });
+        const opacity = progress.interpolate({
+          inputRange: [0, 0.15, 0.72, 1],
+          outputRange: [0, 1, 0.85, 0],
+        });
+
+        return (
+          <Animated.View
+            key={i}
+            style={[
+              styles.dot,
+              {
+                width: spec.size,
+                height: spec.size,
+                borderRadius: spec.size / 2,
+                backgroundColor: i % 3 === 0 ? colors.accent : dotColor,
+                opacity,
+                transform: [{ translateX: tx }, { translateY: ty }, { scale }],
+              },
+            ]}
+          />
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  particle: {
+  dot: {
     position: 'absolute',
-    left: '50%',
-    top: '50%',
-  },
-  emoji: {
-    fontSize: 18,
+    right: 28,
+    top: '42%',
   },
 });

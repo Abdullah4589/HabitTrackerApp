@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, View, Text, StyleSheet } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
+import { Typography } from '../theme';
 import { useTheme } from '../useTheme';
+import { springTo, useReducedMotion } from '../motion';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -27,6 +29,7 @@ function ProgressRing({
   labelColor,
 }: Props) {
   const { colors } = useTheme();
+  const reducedMotion = useReducedMotion();
   const ringColor = color ?? colors.accent;
   const ringTrack = trackColor ?? colors.surfaceMuted;
   const textCol = labelColor ?? colors.textPrimary;
@@ -37,13 +40,11 @@ function ProgressRing({
   const animVal = useRef(new Animated.Value(clamped)).current;
 
   useEffect(() => {
-    Animated.spring(animVal, {
-      toValue: clamped,
+    springTo(animVal, clamped, 'soft', {
       useNativeDriver: false,
-      tension: 65,
-      friction: 9,
+      reducedMotion,
     }).start();
-  }, [clamped, animVal]);
+  }, [clamped, animVal, reducedMotion]);
 
   const strokeDashoffset = animVal.interpolate({
     inputRange: [0, 1],
@@ -53,7 +54,11 @@ function ProgressRing({
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+      <Svg
+        width={size}
+        height={size}
+        style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}
+      >
         <Circle
           cx={size / 2}
           cy={size / 2}
@@ -72,15 +77,13 @@ function ProgressRing({
           strokeDasharray={`${circumference} ${circumference}`}
           strokeDashoffset={strokeDashoffset}
           strokeLinecap="round"
-          rotation="-90"
-          originX={size / 2}
-          originY={size / 2}
         />
       </Svg>
       {label !== undefined && (
         <Text
           style={[
             styles.label,
+            Typography.tabularNums,
             { color: textCol, fontSize: labelSize ?? Math.max(12, Math.round(size * 0.21)) },
           ]}
         >
@@ -95,7 +98,7 @@ export default React.memo(ProgressRing);
 
 const styles = StyleSheet.create({
   label: {
-    fontWeight: '800',
-    letterSpacing: -0.4,
+    fontWeight: '700',
+    letterSpacing: -0.5,
   },
 });
